@@ -13,7 +13,7 @@ detector I had shipped six times was wrong more than three times out of four. Th
 the fix.
 
 UHI10 Hookathon · Project `HK-UHI10-1010` · Theme: Sustainable Liquidity & MEV Protection
-Deployed and **source-verified** on **Unichain Sepolia** · 83 passing tests
+Deployed and **source-verified** on **Unichain Sepolia** · 83 passing tests.
 
 ---
 
