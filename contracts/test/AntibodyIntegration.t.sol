@@ -19,6 +19,7 @@ import {BaseTest} from "./utils/BaseTest.sol";
 import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
 
 import {AntibodyHook} from "../src/AntibodyHook.sol";
+import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 import {IAntibodySignal} from "../src/interfaces/IAntibodySignal.sol";
 
 /// @notice Tests 1–7 of the plan's matrix: the hook against a real v4 pool.
@@ -57,7 +58,7 @@ contract AntibodyIntegrationTest is BaseTest {
         deployArtifactsAndLabel();
         (currency0, currency1) = deployCurrencyPair();
 
-        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG);
+        uint160 flags = AntibodyFlags.FLAGS;
         address hookAddress = address(flags ^ (0x4444 << 144));
         deployCodeTo("AntibodyHook.sol:AntibodyHook", abi.encode(poolManager, owner), hookAddress);
         hook = AntibodyHook(hookAddress);

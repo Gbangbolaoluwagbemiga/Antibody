@@ -17,6 +17,7 @@ import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
 import {AntibodyHandler} from "./handlers/AntibodyHandler.sol";
 
 import {AntibodyHook} from "../src/AntibodyHook.sol";
+import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 import {IAntibodySignal} from "../src/interfaces/IAntibodySignal.sol";
 
 /// @notice Properties that must hold across every history the fuzzer can invent.
@@ -46,7 +47,7 @@ contract AntibodyInvariantsTest is BaseTest {
         deployArtifactsAndLabel();
         (c0, c1) = deployCurrencyPair();
 
-        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG);
+        uint160 flags = AntibodyFlags.FLAGS;
         address hookAddress = address(flags ^ (0x8888 << 144));
         deployCodeTo("AntibodyHook.sol:AntibodyHook", abi.encode(poolManager, address(this)), hookAddress);
         hook = AntibodyHook(hookAddress);

@@ -17,6 +17,7 @@ import {BaseTest} from "./utils/BaseTest.sol";
 import {MEVBench} from "./bench/MEVBench.sol";
 import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
 import {AntibodyHook} from "../src/AntibodyHook.sol";
+import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 import {IAntibodySignal} from "../src/interfaces/IAntibodySignal.sol";
 
 /// @notice How often the detector fires on ORDINARY mainnet blocks.
@@ -65,7 +66,7 @@ contract AntibodyPrecisionTest is BaseTest, MEVBench {
         deployArtifactsAndLabel();
         (c0, c1) = deployCurrencyPair();
 
-        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG);
+        uint160 flags = AntibodyFlags.FLAGS;
         address hookAddress = address(flags ^ (0x7777 << 144));
         deployCodeTo("AntibodyHook.sol:AntibodyHook", abi.encode(poolManager, address(this)), hookAddress);
         hook = AntibodyHook(hookAddress);

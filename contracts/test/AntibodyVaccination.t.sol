@@ -17,6 +17,7 @@ import {BaseTest} from "./utils/BaseTest.sol";
 import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
 
 import {AntibodyHook} from "../src/AntibodyHook.sol";
+import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 import {IAntibodySignal} from "../src/interfaces/IAntibodySignal.sol";
 
 /// @notice Vaccination: a new pool inherits protection instead of starting defenceless.
@@ -63,7 +64,7 @@ contract AntibodyVaccinationTest is BaseTest {
         (c0, c1) = deployCurrencyPair();
         (other0, other1) = deployCurrencyPair();
 
-        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG);
+        uint160 flags = AntibodyFlags.FLAGS;
         address hookAddress = address(flags ^ (0x6666 << 144));
         deployCodeTo("AntibodyHook.sol:AntibodyHook", abi.encode(poolManager, owner), hookAddress);
         hook = AntibodyHook(hookAddress);

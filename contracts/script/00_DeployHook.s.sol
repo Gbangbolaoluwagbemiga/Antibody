@@ -8,6 +8,7 @@ import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 
 import {BaseScript} from "./base/BaseScript.sol";
 import {AntibodyHook} from "../src/AntibodyHook.sol";
+import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 
 /// @notice Mines a salt producing a hook address whose low bits encode the required permissions,
 ///         then deploys AntibodyHook via CREATE2.
@@ -18,7 +19,7 @@ import {AntibodyHook} from "../src/AntibodyHook.sol";
 contract DeployHookScript is BaseScript {
     function run() public {
         uint160 flags =
-            uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG);
+            AntibodyFlags.FLAGS;
 
         // Hook owner. Falls back to the deployer rather than being hardcoded anywhere.
         address owner = vm.envOr("HOOK_OWNER", deployerAddress);

@@ -14,6 +14,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {BaseHook} from "@openzeppelin/uniswap-hooks/src/base/BaseHook.sol";
 
 import {AntibodyHook} from "../src/AntibodyHook.sol";
+import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 
 /// @notice Tests 8 and 9 of the plan's matrix.
 ///
@@ -34,7 +35,7 @@ contract AntibodyAccessControlTest is Test {
     PoolKey internal key;
 
     function setUp() public {
-        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG);
+        uint160 flags = AntibodyFlags.FLAGS;
         address hookAddress = address(flags ^ (0x4444 << 144));
 
         deployCodeTo("AntibodyHook.sol:AntibodyHook", abi.encode(POOL_MANAGER, owner), hookAddress);

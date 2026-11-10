@@ -17,6 +17,7 @@ import {BaseTest} from "./utils/BaseTest.sol";
 import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
 
 import {AntibodyHook} from "../src/AntibodyHook.sol";
+import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 import {IAntibodySignal} from "../src/interfaces/IAntibodySignal.sol";
 
 /// @notice Regression suite for the defect a UHI10 judge named in `sizeRatio`.
@@ -70,7 +71,7 @@ contract AntibodySizeRatioTest is BaseTest {
             ? (Currency.wrap(address(weth)), Currency.wrap(address(usdc)))
             : (Currency.wrap(address(usdc)), Currency.wrap(address(weth)));
 
-        uint160 flags = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG);
+        uint160 flags = AntibodyFlags.FLAGS;
         address hookAddress = address(flags ^ (0x4444 << 144));
         deployCodeTo("AntibodyHook.sol:AntibodyHook", abi.encode(poolManager, owner), hookAddress);
         hook = AntibodyHook(hookAddress);
