@@ -13,6 +13,8 @@ import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/type
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 
+import {Oracle} from "@openzeppelin/uniswap-hooks/src/oracles/panoptic/libraries/Oracle.sol";
+
 import {BaselineMath} from "./libraries/BaselineMath.sol";
 import {IAntibodySignal} from "./interfaces/IAntibodySignal.sol";
 
@@ -46,6 +48,7 @@ import {IAntibodySignal} from "./interfaces/IAntibodySignal.sol";
 contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     using LPFeeLibrary for uint24;
     using StateLibrary for IPoolManager;
+    using Oracle for Oracle.Observation[65535];
 
     // ─────────────────────────────────────────────────────────────────────────────
     // Errors
@@ -53,6 +56,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
 
     error NotDynamicFeePool();
     error ParameterOutOfBounds();
+    error PoolNotInitialized();
 
     // ─────────────────────────────────────────────────────────────────────────────
     // Bounds — enforced in the setters, not merely documented
@@ -101,9 +105,35 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     ///      manufacture, and it prevents claiming a pair's donor slot in a single transaction.
     uint32 public constant MIN_DONOR_AGE = 5_000;
 
+    /// @notice The furthest one price observation may move the truncated record, in ticks.
+    /// @dev 200 ticks is about 2%. A price pushed and held moves the truncated average toward it at
+    ///      no more than this per observation, so faking an average costs the attacker the price
+    ///      impact for as many blocks as it takes rather than for one transaction.
+    ///
+    ///      Provisional, and said so: the right value is the largest move real ETH/USDC makes between
+    ///      consecutive observations, which is an empirical question the mainnet backtest answers.
+    ///      Too tight and the record lags genuine moves; too loose and it stops resisting pushes.
+    int24 public constant MAX_ABS_TICK_DELTA = 200;
+
     // ─────────────────────────────────────────────────────────────────────────────
     // Storage
     // ─────────────────────────────────────────────────────────────────────────────
+
+    /// @notice Where each pool's price record currently stands.
+    struct ObservationState {
+        uint16 index;
+        uint16 cardinality;
+        uint16 cardinalityNext;
+    }
+
+    /// @notice Each pool's price record: one observation per timestamp, written before that
+    ///         timestamp's first swap runs.
+    /// @dev Uniswap v4 ships no oracle, so a pool's own history is the only manipulation-resistant
+    ///      price available without trusting an outside feed. The vault values shares, the passive
+    ///      benchmark and performance fees against this record, never against spot.
+    mapping(PoolId => Oracle.Observation[65535]) public observationsById;
+
+    mapping(PoolId => ObservationState) public stateById;
 
     /// @notice One slot. The pool's self-computed opinion of its own normal behaviour.
     struct Baseline {
@@ -192,6 +222,8 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     /// @notice A new pool opened with a baseline inherited from an established sibling.
     event BaselineInherited(PoolId indexed poolId, PoolId indexed donor, uint256 thresholdScore);
 
+    event IncreaseObservationCardinalityNext(PoolId indexed poolId, uint16 cardinalityNextOld, uint16 cardinalityNextNew);
+
     // ─────────────────────────────────────────────────────────────────────────────
 
     constructor(IPoolManager _poolManager, address _owner) BaseHook(_poolManager) Ownable(_owner) {}
@@ -199,7 +231,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     function getHookPermissions() public pure override returns (Hooks.Permissions memory) {
         return Hooks.Permissions({
             beforeInitialize: true, // reject non-dynamic-fee pools at creation
-            afterInitialize: false,
+            afterInitialize: true, // open the pool's price record at its starting tick
             beforeAddLiquidity: false,
             afterAddLiquidity: false,
             beforeRemoveLiquidity: false,
@@ -272,6 +304,15 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         return BaseHook.beforeInitialize.selector;
     }
 
+    /// @dev Open the price record at the pool's starting tick. Done after initialisation rather than
+    ///      before, because only now does the pool have a tick to record.
+    function _afterInitialize(address, PoolKey calldata key, uint160, int24 tick) internal override returns (bytes4) {
+        PoolId poolId = key.toId();
+        (uint16 cardinality, uint16 cardinalityNext) = observationsById[poolId].initialize(uint32(block.timestamp), tick);
+        stateById[poolId] = ObservationState({index: 0, cardinality: cardinality, cardinalityNext: cardinalityNext});
+        return BaseHook.afterInitialize.selector;
+    }
+
     function _beforeSwap(address, PoolKey calldata key, SwapParams calldata params, bytes calldata)
         internal
         override
@@ -283,6 +324,11 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         // so transient storage is the correct tool here — unlike cross-transaction detection.
         (uint160 sqrtPriceX96, int24 tickBefore,,) = poolManager.getSlot0(poolId);
         _setTransientTick(poolId, tickBefore);
+
+        // The price record is written here, before this swap moves anything, and at most once per
+        // timestamp. Whatever happens inside the rest of the block — a push and a pull-back included
+        // — is invisible to it until a later block's first swap observes where the price was left.
+        _recordPrice(poolId, tickBefore);
 
         uint256 ratio = _sizeRatio(
             poolId,
@@ -667,6 +713,47 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         totalFee = baseFee + penalty;
         if (totalFee > MAX_TOTAL_FEE) totalFee = MAX_TOTAL_FEE;
         observedScore = ratio;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Price record
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    /// @notice Cumulative ticks as of each `secondsAgos` before now: raw and truncated.
+    /// @dev Difference two entries and divide by the gap for a time-weighted mean tick. Integrators
+    ///      valuing anything should use the truncated series, which a held push reaches only at
+    ///      `MAX_ABS_TICK_DELTA` per observation.
+    function observe(uint32[] calldata secondsAgos, PoolId poolId)
+        external
+        view
+        returns (int56[] memory tickCumulatives, int56[] memory tickCumulativesTruncated)
+    {
+        ObservationState memory s = stateById[poolId];
+        (, int24 tick,,) = poolManager.getSlot0(poolId);
+        return observationsById[poolId].observe(
+            uint32(block.timestamp), secondsAgos, tick, s.index, s.cardinality, MAX_ABS_TICK_DELTA
+        );
+    }
+
+    /// @notice Extend how far back a pool's price record reaches. Anyone may pay for this.
+    /// @dev The buffer starts at one slot. A consumer that needs an hour of history at one swap per
+    ///      block has to grow it first, and pays the storage for doing so — the same arrangement as
+    ///      Uniswap v3's oracle.
+    function increaseObservationCardinalityNext(uint16 cardinalityNext, PoolId poolId) external {
+        if (!observationsById[poolId][0].initialized) revert PoolNotInitialized();
+
+        uint16 old = stateById[poolId].cardinalityNext;
+        uint16 updated = observationsById[poolId].grow(old, cardinalityNext);
+        stateById[poolId].cardinalityNext = updated;
+        if (old != updated) emit IncreaseObservationCardinalityNext(poolId, old, updated);
+    }
+
+    function _recordPrice(PoolId poolId, int24 tick) private {
+        ObservationState memory s = stateById[poolId];
+        (s.index, s.cardinality) = observationsById[poolId].write(
+            s.index, uint32(block.timestamp), tick, s.cardinality, s.cardinalityNext, MAX_ABS_TICK_DELTA
+        );
+        stateById[poolId] = s;
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
