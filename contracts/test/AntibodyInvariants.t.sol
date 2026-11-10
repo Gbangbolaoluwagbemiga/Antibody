@@ -85,7 +85,7 @@ contract AntibodyInvariantsTest is BaseTest {
         for (uint256 p = 0; p < pools.length; p++) {
             for (uint256 a = 0; a < actors.length; a++) {
                 (, uint24 fee,,) = hook.quote(pools[p].toId(), actors[a], true, 1 ether);
-                assertGe(fee, hook.baseFee(), "a quote fell below the base fee");
+                assertGe(fee, hook.baseFeeOf(pools[p].toId()), "a quote fell below the base fee");
             }
         }
     }

@@ -288,7 +288,7 @@ contract AntibodyAdversarialTest is BaseTest {
         PoolKey memory pool = _pool(60);
         _calibrate(pool);
 
-        uint24 span = hook.MAX_TOTAL_FEE() - hook.baseFee();
+        uint24 span = hook.MAX_TOTAL_FEE() - hook.baseFeeOf(pool.toId());
 
         // Attacker enters, victim follows, a *different* address closes the position.
         // Calibration's final swap lands in this block, running the same direction. Roll, so the
@@ -326,8 +326,8 @@ contract AntibodyAdversarialTest is BaseTest {
         (IAntibodySignal.Signal sameSignal, uint24 samePenalty) = _lastFlag();
 
         assertEq(uint8(sameSignal), uint8(IAntibodySignal.Signal.SandwichExit));
-        assertEq(samePenalty, hook.MAX_TOTAL_FEE() - hook.baseFee(), "same-origin keeps the ceiling");
-        assertGt(samePenalty, ((hook.MAX_TOTAL_FEE() - hook.baseFee()) * 3) / 4, "proof outranks inference");
+        assertEq(samePenalty, hook.MAX_TOTAL_FEE() - hook.baseFeeOf(pool.toId()), "same-origin keeps the ceiling");
+        assertGt(samePenalty, ((hook.MAX_TOTAL_FEE() - hook.baseFeeOf(pool.toId())) * 3) / 4, "proof outranks inference");
     }
 
     /// @dev Pull the most recent ToxicFlowDetected out of the recorded logs.

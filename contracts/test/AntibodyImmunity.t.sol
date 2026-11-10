@@ -117,7 +117,7 @@ contract AntibodyImmunityTest is BaseTest {
         _calibrate(poolB);
 
         (, uint24 strangerFee,,) = hook.quote(idB, stranger, true, TYPICAL);
-        assertEq(strangerFee, hook.baseFee(), "an unknown trader pays base fee in pool B");
+        assertEq(strangerFee, hook.baseFeeOf(idB), "an unknown trader pays base fee in pool B");
 
         // Attack happens entirely in pool A.
         _sandwich(poolA);
@@ -161,16 +161,16 @@ contract AntibodyImmunityTest is BaseTest {
     function test_immunity_decaysToNothing() public {
         _sandwich(poolA);
         (, uint24 fresh,,) = hook.quote(idB, attacker, true, TYPICAL);
-        assertGt(fresh, hook.baseFee(), "the memory is live immediately after the attack");
+        assertGt(fresh, hook.baseFeeOf(idB), "the memory is live immediately after the attack");
 
         vm.roll(block.number + hook.IMMUNITY_WINDOW() / 2);
         (, uint24 half,,) = hook.quote(idB, attacker, true, TYPICAL);
         assertLt(half, fresh, "the memory must fade with distance");
-        assertGt(half, hook.baseFee(), "but it is still present halfway through the window");
+        assertGt(half, hook.baseFeeOf(idB), "but it is still present halfway through the window");
 
         vm.roll(block.number + hook.IMMUNITY_WINDOW());
         (IAntibodySignal.Signal signal, uint24 expired,,) = hook.quote(idB, attacker, true, TYPICAL);
-        assertEq(expired, hook.baseFee(), "past the window the trader is a stranger again");
+        assertEq(expired, hook.baseFeeOf(idB), "past the window the trader is a stranger again");
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.None));
     }
 
@@ -193,7 +193,7 @@ contract AntibodyImmunityTest is BaseTest {
 
         (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(idB, honest, true, TYPICAL);
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.None));
-        assertEq(fee, hook.baseFee(), "someone else's history must never touch an innocent trader");
+        assertEq(fee, hook.baseFeeOf(idB), "someone else's history must never touch an innocent trader");
     }
 
     function testFuzz_immunity_neverBreachesCeiling(uint256 amount, uint32 elapsed) public {
@@ -205,7 +205,7 @@ contract AntibodyImmunityTest is BaseTest {
 
         (, uint24 fee,,) = hook.quote(idB, attacker, true, amount);
         assertLe(fee, hook.MAX_TOTAL_FEE());
-        assertGe(fee, hook.baseFee());
+        assertGe(fee, hook.baseFeeOf(idB));
     }
 
     // ─────────────────────────────────────────────────────────────────────────────

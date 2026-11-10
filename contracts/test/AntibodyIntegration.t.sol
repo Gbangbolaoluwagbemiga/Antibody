@@ -185,7 +185,7 @@ contract AntibodyIntegrationTest is BaseTest {
         (IAntibodySignal.Signal signal, uint24 penalty) = _lastToxicFlow();
 
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.SandwichExit), "back-run must be identified");
-        assertEq(penalty, hook.MAX_TOTAL_FEE() - hook.baseFee(), "a confirmed exit draws the maximum penalty");
+        assertEq(penalty, hook.MAX_TOTAL_FEE() - hook.baseFeeOf(poolId), "a confirmed exit draws the maximum penalty");
     }
 
     /// @dev REGRESSION. A sandwich requires a victim: attacker buys, *somebody else* trades at the
@@ -255,7 +255,7 @@ contract AntibodyIntegrationTest is BaseTest {
 
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.BlockReversal), "multi-EOA reversal must still be seen");
         assertGt(penalty, 0, "it must cost something");
-        assertLt(penalty, hook.MAX_TOTAL_FEE() - hook.baseFee(), "but less than a confirmed same-address exit");
+        assertLt(penalty, hook.MAX_TOTAL_FEE() - hook.baseFeeOf(poolId), "but less than a confirmed same-address exit");
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -351,7 +351,7 @@ contract AntibodyIntegrationTest is BaseTest {
         (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(poolId, stranger, true, TYPICAL_SWAP * 400);
 
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.SizeAnomaly), "size anomaly must fire for a new address");
-        assertGt(fee, hook.baseFee(), "a first-time trader must still pay for anomalous size");
+        assertGt(fee, hook.baseFeeOf(poolId), "a first-time trader must still pay for anomalous size");
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -367,7 +367,7 @@ contract AntibodyIntegrationTest is BaseTest {
         (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(poolId, honest, true, TYPICAL_SWAP);
 
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.None), "ordinary flow must not be flagged");
-        assertEq(fee, hook.baseFee(), "ordinary flow must pay exactly the base fee");
+        assertEq(fee, hook.baseFeeOf(poolId), "ordinary flow must pay exactly the base fee");
     }
 
     /// @dev The benign-failure guarantee, stated as a test: a flagged swap is charged more, never
@@ -404,7 +404,7 @@ contract AntibodyIntegrationTest is BaseTest {
         (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(poolId, honest, true, TYPICAL_SWAP * 1_000);
 
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.None), "no statistical opinion without enough data");
-        assertEq(fee, hook.baseFee());
+        assertEq(fee, hook.baseFeeOf(poolId));
     }
 
     /// @dev Structural detection needs no history and must work from the pool's first block.
@@ -444,7 +444,7 @@ contract AntibodyIntegrationTest is BaseTest {
         (, uint24 totalFee,,) = hook.quote(poolId, attacker, true, amount);
 
         assertLe(totalFee, hook.MAX_TOTAL_FEE(), "quoted fee must never exceed the ceiling");
-        assertGe(totalFee, hook.baseFee(), "quoted fee must never fall below the base fee");
+        assertGe(totalFee, hook.baseFeeOf(poolId), "quoted fee must never fall below the base fee");
     }
 
     /// @dev The same invariant on the live swap path, asserted from the emitted event rather than
@@ -458,7 +458,7 @@ contract AntibodyIntegrationTest is BaseTest {
 
         (, uint24 penalty) = _lastToxicFlow();
         assertLe(
-            uint256(hook.baseFee()) + penalty,
+            uint256(hook.baseFeeOf(poolId)) + penalty,
             hook.MAX_TOTAL_FEE(),
             "emitted penalty plus base fee must be a fee the pool could actually charge"
         );

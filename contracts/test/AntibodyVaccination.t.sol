@@ -103,7 +103,7 @@ contract AntibodyVaccinationTest is BaseTest {
         // And it actually defends: an oversized trade is priced on the new pool's first swap.
         (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(idB, honest, true, TYPICAL * 400);
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.SizeAnomaly), "protected from swap one");
-        assertGt(fee, hook.baseFee());
+        assertGt(fee, hook.baseFeeOf(idB));
     }
 
     /// @dev An uncalibrated pool has nothing to give. Passing on an unearned opinion would launder
@@ -159,7 +159,7 @@ contract AntibodyVaccinationTest is BaseTest {
         (, uint24 fee,,) = hook.quote(b.toId(), honest, true, amount);
 
         assertLe(fee, hook.MAX_TOTAL_FEE());
-        assertGe(fee, hook.baseFee());
+        assertGe(fee, hook.baseFeeOf(b.toId()));
     }
 
     // ─────────────────────────────────────────────────────────────────────────────

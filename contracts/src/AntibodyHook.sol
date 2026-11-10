@@ -213,6 +213,10 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     /// @notice LP fee charged when nothing is flagged.
     uint24 public baseFee = 3_000; // 0.30%
 
+    /// @dev A pool's own base fee, fixed at creation from its tick spacing. Zero means the pool has
+    ///      no tier of its own and charges the hook-wide `baseFee`.
+    mapping(PoolId => uint24) private _tierFee;
+
     // ─────────────────────────────────────────────────────────────────────────────
     // Events
     // ─────────────────────────────────────────────────────────────────────────────
@@ -270,6 +274,9 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         // position — so it opens with that sibling's baseline and is defended from swap one.
         bytes32 pair = keccak256(abi.encode(key.currency0, key.currency1));
         PoolId newPool = key.toId();
+
+        // The fee tier is decided here, once, from the tick spacing, and nothing can change it later.
+        _tierFee[newPool] = _tierForSpacing(key.tickSpacing);
         PoolId donor = pairDonor[pair];
 
         // Age is measured from here, and it is the one qualification an attacker cannot fabricate.
@@ -319,7 +326,15 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         returns (bytes4, BeforeSwapDelta, uint24)
     {
         PoolId poolId = key.toId();
+        uint256 ratio = _observe(poolId, params);
+        uint24 fee = _price(poolId, params.zeroForOne, ratio);
+        return (BaseHook.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, fee | LPFeeLibrary.OVERRIDE_FEE_FLAG);
+    }
 
+    /// @dev Everything `beforeSwap` learns about the swap before judging it: the price record, the
+    ///      pre-swap tick for realized impact, and the size score. Split from `_price` because the
+    ///      two together exceeded the EVM's stack limit once the per-pool tier arrived.
+    function _observe(PoolId poolId, SwapParams calldata params) private returns (uint256 ratio) {
         // Record the pre-swap tick so `_afterSwap` can measure realized impact. Same transaction,
         // so transient storage is the correct tool here — unlike cross-transaction detection.
         (uint160 sqrtPriceX96, int24 tickBefore,,) = poolManager.getSlot0(poolId);
@@ -330,7 +345,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         // — is invisible to it until a later block's first swap observes where the price was left.
         _recordPrice(poolId, tickBefore);
 
-        uint256 ratio = _sizeRatio(
+        ratio = _sizeRatio(
             poolId,
             _absAmount(params.amountSpecified),
             BaselineMath.amountIsToken0(params.zeroForOne, params.amountSpecified),
@@ -341,11 +356,17 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         // use the price the swap itself just moved, so the baseline would learn a slightly
         // different number from the one this callback judged.
         _setTransientRatio(poolId, ratio);
+    }
+
+    /// @dev Judge the swap and return the fee it pays.
+    function _price(PoolId poolId, bool zeroForOne, uint256 ratio) private returns (uint24 fee) {
+        // This pool's tier, fixed when it was created. Every penalty is headroom above it.
+        uint24 base = baseFeeOf(poolId);
 
         (IAntibodySignal.Signal signal, uint24 penalty, uint256 thresholdScore) =
-            _assess(poolId, _trader(), params.zeroForOne, ratio);
+            _assess(poolId, _trader(), zeroForOne, ratio, base);
 
-        uint24 fee = baseFee + penalty;
+        fee = base + penalty;
         if (fee > MAX_TOTAL_FEE) fee = MAX_TOTAL_FEE;
 
         if (signal != IAntibodySignal.Signal.None) {
@@ -356,8 +377,6 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         // Same transaction, so transient storage is the right tool — unlike the cross-transaction
         // detection above, which cannot use it.
         _setTransientSignal(poolId, uint8(signal));
-
-        return (BaseHook.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, fee | LPFeeLibrary.OVERRIDE_FEE_FLAG);
     }
 
     /// @dev The load-bearing callback. Three storage writes, every one of them consumed by the
@@ -417,7 +436,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
 
     /// @dev Detectors run strongest-first and the first match wins, so a confirmed sandwich exit is
     ///      never downgraded to a weaker classification.
-    function _assess(PoolId poolId, address trader, bool zeroForOne, uint256 ratio)
+    function _assess(PoolId poolId, address trader, bool zeroForOne, uint256 ratio, uint24 base)
         private
         view
         returns (IAntibodySignal.Signal signal, uint24 penalty, uint256 thresholdScore)
@@ -454,7 +473,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
                 && pl.lastBlock == uint32(block.number) && pl.runVictim != address(0)
                 && pl.runVictim != trader && pl.runZeroForOne == tr.lastZeroForOne
         ) {
-            return (IAntibodySignal.Signal.SandwichExit, MAX_TOTAL_FEE - baseFee, thresholdScore);
+            return (IAntibodySignal.Signal.SandwichExit, MAX_TOTAL_FEE - base, thresholdScore);
         }
 
         // ── Signal 2: the pool reversed direction within the block, against a victim.
@@ -498,11 +517,11 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
             pl.lastBlock == uint32(block.number) && pl.runZeroForOne != zeroForOne
                 && pl.runVictim != address(0) && pl.runVictim != trader
         ) {
-            uint24 inferred = ((MAX_TOTAL_FEE - baseFee) * 3) / 4;
-            uint24 withCarry = inferred + _immunitySurcharge(trader);
+            uint24 inferred = ((MAX_TOTAL_FEE - base) * 3) / 4;
+            uint24 withCarry = inferred + _immunitySurcharge(trader, base);
             return (
                 IAntibodySignal.Signal.BlockReversal,
-                withCarry > MAX_TOTAL_FEE - baseFee ? MAX_TOTAL_FEE - baseFee : withCarry,
+                withCarry > MAX_TOTAL_FEE - base ? MAX_TOTAL_FEE - base : withCarry,
                 thresholdScore
             );
         }
@@ -510,7 +529,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         // Carried across pools. Added to whatever this pool concluded locally, because a known
         // sandwicher making an otherwise unremarkable trade is precisely the case a per-pool
         // baseline cannot see.
-        uint24 carried = _immunitySurcharge(trader);
+        uint24 carried = _immunitySurcharge(trader, base);
 
         // ── Signal 3: statistical. Suppressed entirely until the pool has enough history.
         // A baseline with no data has no opinion; asserting one anyway is exactly the
@@ -519,9 +538,9 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
             uint256 excess = ratio - thresholdScore;
             // Penalty scales with how far past the pool's own band the trade sits, reaching the
             // ceiling at 2x the threshold. Proportional, not a cliff.
-            uint24 ceiling = MAX_TOTAL_FEE - baseFee;
+            uint24 ceiling = MAX_TOTAL_FEE - base;
             uint256 scaled = (uint256(ceiling) * excess) / thresholdScore;
-            uint256 total = (scaled > ceiling ? ceiling : scaled) + _recencySurcharge(tr);
+            uint256 total = (scaled > ceiling ? ceiling : scaled) + _recencySurcharge(tr, base);
 
             // Cap AFTER adding the surcharge, not before. Capping only the anomaly component let
             // the sum exceed the ceiling: the swap was still charged correctly, because
@@ -551,11 +570,11 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     ///      require — progressively expensive. Halves per block, hard zero after DECAY_WINDOW.
     ///      Applied only on top of a statistical flag, never on its own, so an honest trader who
     ///      simply trades often is never penalised for frequency alone.
-    function _recencySurcharge(TraderRecord memory tr) private view returns (uint24) {
+    function _recencySurcharge(TraderRecord memory tr, uint24 base) private view returns (uint24) {
         if (tr.lastBlock == 0) return 0; // never seen: no recency to weigh
         uint256 elapsed = block.number - uint256(tr.lastBlock);
         if (elapsed >= DECAY_WINDOW) return 0;
-        return uint24(((MAX_TOTAL_FEE - baseFee) / 2) >> elapsed);
+        return uint24(((MAX_TOTAL_FEE - base) / 2) >> elapsed);
     }
 
     /// @notice Write the cross-pool record, if this swap was a confirmed sandwich exit.
@@ -581,7 +600,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     ///      this a fading surcharge rather than a blacklist — a permanent mark would be a
     ///      censorship surface and a thing worth capturing. Anyone can age out of it by not
     ///      sandwiching for a while, and no owner can extend, clear, or target it.
-    function _immunitySurcharge(address trader) private view returns (uint24) {
+    function _immunitySurcharge(address trader, uint24 base) private view returns (uint24) {
         Immunity memory im = immunity[trader];
         if (im.confirmedExits == 0) return 0;
 
@@ -592,7 +611,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         uint256 full = remembered * IMMUNITY_STEP;
         uint256 decayed = (full * (IMMUNITY_WINDOW - elapsed)) / IMMUNITY_WINDOW;
 
-        uint24 ceiling = MAX_TOTAL_FEE - baseFee;
+        uint24 ceiling = MAX_TOTAL_FEE - base;
         return decayed > ceiling ? ceiling : uint24(decayed);
     }
 
@@ -689,6 +708,24 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     // IAntibodySignal views
     // ─────────────────────────────────────────────────────────────────────────────
 
+    /// @notice The fee an unremarkable swap pays in this pool. Every penalty is charged on top of it,
+    ///         and base plus penalty never exceeds `MAX_TOTAL_FEE`.
+    function baseFeeOf(PoolId poolId) public view returns (uint24) {
+        uint24 tier = _tierFee[poolId];
+        return tier == 0 ? baseFee : tier;
+    }
+
+    /// @dev Uniswap v3's own pairing of tick spacing and fee, which every LP already reads. Chosen
+    ///      over a registration call, which permissionless pool creation lets anyone front-run with a
+    ///      bad tier, and over an owner setting, which would give a key power over what a pool
+    ///      charges. Any other spacing returns zero and the pool follows the default.
+    function _tierForSpacing(int24 spacing) private pure returns (uint24) {
+        if (spacing == 10) return 500; // 0.05%
+        if (spacing == 60) return 3_000; // 0.30%
+        if (spacing == 200) return 10_000; // 1.00%
+        return 0;
+    }
+
     function currentThreshold(PoolId poolId) external view returns (uint256) {
         return _thresholdOf(baselines[poolId]);
     }
@@ -709,8 +746,9 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(poolId);
         uint256 ratio = _sizeRatio(poolId, amountAbs, zeroForOne, sqrtPriceX96);
         uint24 penalty;
-        (signal, penalty, thresholdScore) = _assess(poolId, trader, zeroForOne, ratio);
-        totalFee = baseFee + penalty;
+        uint24 base = baseFeeOf(poolId);
+        (signal, penalty, thresholdScore) = _assess(poolId, trader, zeroForOne, ratio, base);
+        totalFee = base + penalty;
         if (totalFee > MAX_TOTAL_FEE) totalFee = MAX_TOTAL_FEE;
         observedScore = ratio;
     }
