@@ -100,6 +100,57 @@ library BaselineMath {
         return r > MAX_STAT ? MAX_STAT : r;
     }
 
+    /// @notice Restate a swap amount in the units liquidity is measured in, so that dividing it by
+    ///         liquidity yields the fraction of the pool's reserves the trade represents, whichever
+    ///         token the amount happens to be quoted in.
+    /// @dev The UHI10 measure divided a raw token amount by `L`. But `L` is √(x·y): its units are the
+    ///      geometric mean of the two tokens, so `amount0 / L` and `amount1 / L` are each off by a
+    ///      factor of the square root of the price, in opposite directions. On a parity pool with
+    ///      equal decimals that factor is one and the error is invisible. On WETH/USDC it is ~1e-4.5
+    ///      one way and ~1e+4.5 the other, and one average over both is meaningless.
+    ///
+    ///      The virtual reserves of the active range are x = L/√P and y = L·√P. So:
+    ///
+    ///          amount0 / x  =  (amount0 · √P) / L
+    ///          amount1 / y  =  (amount1 / √P) / L
+    ///
+    ///      Multiplying a token0 amount by √P, or dividing a token1 amount by it, moves both into the
+    ///      units of `L`. One conversion, one baseline, one storage slot — and exact-output swaps,
+    ///      whose amount is quoted in the token being bought, are handled by the same rule.
+    /// @param amountAbs The swap's specified amount, unsigned.
+    /// @param isToken0 Whether that amount is denominated in currency0.
+    /// @param sqrtPriceX96 The pool's price before the swap.
+    /// @return The amount in units of liquidity. Saturates rather than reverting, like everything
+    ///         else on the swap path.
+    function toLiquidityUnits(uint256 amountAbs, bool isToken0, uint160 sqrtPriceX96)
+        internal
+        pure
+        returns (uint256)
+    {
+        // An uninitialised price cannot reach a swap, but a quote can be asked of any pool id.
+        if (sqrtPriceX96 == 0) return 0;
+
+        // Bounding the input keeps both products below 2^256: √P lies in [2^32, 2^160), so either
+        // conversion stays under 2^192. Anything this large is an anomaly by any measure, and the
+        // ratio saturates downstream regardless.
+        if (amountAbs > type(uint128).max) return type(uint256).max;
+
+        return isToken0
+            ? FullMath.mulDiv(amountAbs, sqrtPriceX96, Q96)
+            : FullMath.mulDiv(amountAbs, Q96, sqrtPriceX96);
+    }
+
+    /// @dev 2^96, the fixed-point base of `sqrtPriceX96`.
+    uint256 private constant Q96 = 0x1000000000000000000000000;
+
+    /// @notice Which currency a swap's `amountSpecified` is denominated in.
+    /// @dev Exact input (negative) names the token being sold; exact output (positive) names the
+    ///      token being bought. Selling token0 is `zeroForOne`. So the amount is in token0 exactly
+    ///      when those two flags agree.
+    function amountIsToken0(bool zeroForOne, int256 amountSpecified) internal pure returns (bool) {
+        return zeroForOne == (amountSpecified < 0);
+    }
+
     /// @notice Magnitude of a tick movement, as the secondary (realized) metric.
     function tickDistance(int24 tickBefore, int24 tickAfter) internal pure returns (uint256) {
         unchecked {

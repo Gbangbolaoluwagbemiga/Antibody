@@ -281,11 +281,20 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
 
         // Record the pre-swap tick so `_afterSwap` can measure realized impact. Same transaction,
         // so transient storage is the correct tool here — unlike cross-transaction detection.
-        (, int24 tickBefore,,) = poolManager.getSlot0(poolId);
+        (uint160 sqrtPriceX96, int24 tickBefore,,) = poolManager.getSlot0(poolId);
         _setTransientTick(poolId, tickBefore);
 
-        uint128 liquidity = poolManager.getLiquidity(poolId);
-        uint256 ratio = BaselineMath.sizeRatio(_absAmount(params.amountSpecified), liquidity);
+        uint256 ratio = _sizeRatio(
+            poolId,
+            _absAmount(params.amountSpecified),
+            BaselineMath.amountIsToken0(params.zeroForOne, params.amountSpecified),
+            sqrtPriceX96
+        );
+
+        // Scored once, at the pre-swap price, and handed to `afterSwap`. Recomputing it there would
+        // use the price the swap itself just moved, so the baseline would learn a slightly
+        // different number from the one this callback judged.
+        _setTransientRatio(poolId, ratio);
 
         (IAntibodySignal.Signal signal, uint24 penalty, uint256 thresholdScore) =
             _assess(poolId, _trader(), params.zeroForOne, ratio);
@@ -315,8 +324,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         PoolId poolId = key.toId();
         address trader = _trader();
 
-        uint128 liquidity = poolManager.getLiquidity(poolId);
-        uint256 ratio = BaselineMath.sizeRatio(_absAmount(params.amountSpecified), liquidity);
+        uint256 ratio = _getTransientRatio(poolId);
 
         (, int24 tickAfter,,) = poolManager.getSlot0(poolId);
         uint256 impact = BaselineMath.tickDistance(_getTransientTick(poolId), tickAfter);
@@ -646,12 +654,14 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     /// @notice Quote the fee a swap would be charged right now, without executing it.
     /// @dev Exists for the demo UI's before/after panel. It is a convenience read over the same
     ///      `_assess` the swap path uses — not a substitute for it, and not where any state lives.
+    ///      Quotes an exact-input swap: `amountAbs` is in the token being sold.
     function quote(PoolId poolId, address trader, bool zeroForOne, uint256 amountAbs)
         external
         view
         returns (IAntibodySignal.Signal signal, uint24 totalFee, uint256 observedScore, uint256 thresholdScore)
     {
-        uint256 ratio = BaselineMath.sizeRatio(amountAbs, poolManager.getLiquidity(poolId));
+        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(poolId);
+        uint256 ratio = _sizeRatio(poolId, amountAbs, zeroForOne, sqrtPriceX96);
         uint24 penalty;
         (signal, penalty, thresholdScore) = _assess(poolId, trader, zeroForOne, ratio);
         totalFee = baseFee + penalty;
@@ -698,6 +708,36 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         // because there is no authority here to impersonate. Access control is `onlyPoolManager`,
         // enforced separately and tested in AntibodyAccessControl.t.sol.
         return tx.origin;
+    }
+
+    /// @dev The fraction of the active range's reserves a trade represents, 1e18-scaled. The one
+    ///      place a swap amount becomes a score, shared by the swap path and `quote`.
+    function _sizeRatio(PoolId poolId, uint256 amountAbs, bool isToken0, uint160 sqrtPriceX96)
+        private
+        view
+        returns (uint256)
+    {
+        return BaselineMath.sizeRatio(
+            BaselineMath.toLiquidityUnits(amountAbs, isToken0, sqrtPriceX96), poolManager.getLiquidity(poolId)
+        );
+    }
+
+    function _ratioSlot(PoolId poolId) private pure returns (bytes32) {
+        return keccak256(abi.encode("antibody.sizeRatio", poolId));
+    }
+
+    function _setTransientRatio(PoolId poolId, uint256 ratio) private {
+        bytes32 slot = _ratioSlot(poolId);
+        assembly ("memory-safe") {
+            tstore(slot, ratio)
+        }
+    }
+
+    function _getTransientRatio(PoolId poolId) private view returns (uint256 ratio) {
+        bytes32 slot = _ratioSlot(poolId);
+        assembly ("memory-safe") {
+            ratio := tload(slot)
+        }
     }
 
     function _absAmount(int256 amountSpecified) private pure returns (uint256) {

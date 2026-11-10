@@ -2,6 +2,7 @@
 pragma solidity ^0.8.26;
 
 import {Test} from "forge-std/Test.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {BaselineMath} from "../src/libraries/BaselineMath.sol";
 
 /// @notice Unit tests for the statistical core.
@@ -143,6 +144,53 @@ contract BaselineMathTest is Test {
     function testFuzz_sizeRatio_neverReverts(uint256 amount, uint128 liquidity) public pure {
         uint256 r = BaselineMath.sizeRatio(amount, liquidity);
         assertLe(r, type(uint64).max, "size ratio must saturate into the stored width");
+    }
+
+    /// @dev At parity the conversion is the identity — which is precisely why the parity-priced
+    ///      suites could never have caught the UHI10 defect.
+    function test_toLiquidityUnits_isIdentityAtParity() public pure {
+        uint160 parity = uint160(1 << 96);
+        assertEq(BaselineMath.toLiquidityUnits(5 ether, true, parity), 5 ether);
+        assertEq(BaselineMath.toLiquidityUnits(5 ether, false, parity), 5 ether);
+    }
+
+    /// @dev At a price of 4 (√P = 2), 1 unit of token0 is worth 4 of token1. Both must land on the
+    ///      same quantity of liquidity units: 1 · 2 and 4 / 2.
+    function test_toLiquidityUnits_equalValueMeetsInTheMiddle() public pure {
+        uint160 sqrtFour = uint160(2 << 96);
+        uint256 fromToken0 = BaselineMath.toLiquidityUnits(1 ether, true, sqrtFour);
+        uint256 fromToken1 = BaselineMath.toLiquidityUnits(4 ether, false, sqrtFour);
+
+        assertEq(fromToken0, 2 ether);
+        assertEq(fromToken1, 2 ether);
+    }
+
+    /// @dev A swap must never revert because of a statistics helper, at any price v4 allows.
+    function testFuzz_toLiquidityUnits_neverReverts(uint256 amount, bool isToken0, uint160 sqrtPriceX96) public pure {
+        sqrtPriceX96 = uint160(bound(sqrtPriceX96, 4295128739, 1461446703485210103287273052203988822378723970342));
+        uint256 units = BaselineMath.toLiquidityUnits(amount, isToken0, sqrtPriceX96);
+        BaselineMath.sizeRatio(units, 1);
+    }
+
+    /// @dev Equal value in, equal score out, at any price — the property the judge said was lost.
+    function testFuzz_toLiquidityUnits_equalValueScoresEqually(uint96 amount0, uint160 sqrtPriceX96) public pure {
+        sqrtPriceX96 = uint160(bound(sqrtPriceX96, uint160(1 << 80), uint160(1 << 112)));
+        vm.assume(amount0 > 1e9);
+
+        // amount1 = amount0 · P, rounded down.
+        uint256 amount1 = FullMath.mulDiv(FullMath.mulDiv(amount0, sqrtPriceX96, 1 << 96), sqrtPriceX96, 1 << 96);
+        vm.assume(amount1 > 1e9);
+
+        uint256 a = BaselineMath.toLiquidityUnits(amount0, true, sqrtPriceX96);
+        uint256 b = BaselineMath.toLiquidityUnits(amount1, false, sqrtPriceX96);
+        assertApproxEqRel(a, b, 1e12, "the same value must convert to the same liquidity units");
+    }
+
+    function test_amountIsToken0_coversAllFourSwapKinds() public pure {
+        assertTrue(BaselineMath.amountIsToken0(true, -1), "exact in, selling token0");
+        assertFalse(BaselineMath.amountIsToken0(true, 1), "exact out, buying token1");
+        assertFalse(BaselineMath.amountIsToken0(false, -1), "exact in, selling token1");
+        assertTrue(BaselineMath.amountIsToken0(false, 1), "exact out, buying token0");
     }
 
     function test_tickDistance_isSymmetricAndSigned() public pure {
