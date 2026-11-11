@@ -48,6 +48,11 @@ contract VaultHandler is Test {
     mapping(bytes4 => uint256) public refusals;
     bytes4[] public refusalKinds;
 
+    uint256 public crystallizations;
+    uint256 public feesPaid;
+    uint256 public unearnedFees; // a fee charged without rising above the high-water mark
+    uint256 public overcharges; // a fee larger than the agreed share of this period's outperformance
+
     uint256 public dilutions;
     uint256 public worstDilutionWei;
 
@@ -188,6 +193,38 @@ contract VaultHandler is Test {
     /// @dev Time passes with ordinary two-way flow, and arbitrage keeps the pools together — what
     ///      the real world does for free between the moments anyone looks at the vault.
     function passTime(uint256 seed) external {
+        _passTime(seed);
+    }
+
+    /// @dev Jump to the end of the fee period, let the world settle, and close it — checking the fee
+    ///      against the contract's own numbers.
+    function crystallize(uint256 seed) external {
+        uint256 end = uint256(vault.epochStart()) + vault.epochLength();
+        if (block.timestamp < end) {
+            vm.warp(end);
+            vm.roll(block.number + 1);
+        }
+        _passTime(seed);
+
+        int256 markBefore = vault.highWaterMark();
+        uint256 supply = vault.totalSupply();
+        uint256 nav = supply == 0 ? 0 : vault.totalAssets();
+        uint256 bench = supply == 0 ? 0 : vault.benchmarkAssets();
+
+        try vault.crystallize() returns (uint256 feeShares) {
+            crystallizations++;
+            if (feeShares == 0) return;
+            feesPaid++;
+            if (vault.cumulativeExcessPerShare() <= markBefore) unearnedFees++;
+            uint256 feeValue = vault.convertToAssets(feeShares);
+            uint256 allowed = nav > bench ? ((nav - bench) * vault.performanceFeeBps()) / 10_000 : 0;
+            if (feeValue > allowed + 2) overcharges++;
+        } catch (bytes memory reason) {
+            _refused(reason);
+        }
+    }
+
+    function _passTime(uint256 seed) internal {
         uint256 steps = bound(seed, 2, 12);
         for (uint256 i = 0; i < steps; i++) {
             _nextBlock(60);

@@ -18,6 +18,7 @@ import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
 
 import {AntibodyHook} from "../src/AntibodyHook.sol";
 import {AntibodyVault} from "../src/AntibodyVault.sol";
+import {AntibodyBenchmark} from "../src/AntibodyBenchmark.sol";
 import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 import {PositionValue} from "../src/libraries/PositionValue.sol";
 
@@ -75,7 +76,21 @@ contract AntibodyVaultTest is BaseTest {
         PoolKey[] memory universe = new PoolKey[](2);
         universe[0] = fine;
         universe[1] = standard;
-        vault = new AntibodyVault(poolManager, hook, universe, false, curator, WINDOW, "Antibody Vault", "abVAULT");
+        vault = new AntibodyVault(
+            AntibodyVault.Config({
+                poolManager: poolManager,
+                hook: hook,
+                benchmark: new AntibodyBenchmark(poolManager),
+                assetIsToken0: false,
+                curator: curator,
+                twapWindow: WINDOW,
+                performanceFeeBps: 2_000,
+                epochLength: 1 days
+            }),
+            universe,
+            "Antibody Vault",
+            "abVAULT"
+        );
 
         for (uint256 i = 0; i < 4; i++) {
             address who = [alice, bob, trader, attacker][i];

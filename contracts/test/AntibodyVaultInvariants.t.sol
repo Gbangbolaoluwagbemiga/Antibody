@@ -19,6 +19,7 @@ import {VaultHandler} from "./handlers/VaultHandler.sol";
 
 import {AntibodyHook} from "../src/AntibodyHook.sol";
 import {AntibodyVault} from "../src/AntibodyVault.sol";
+import {AntibodyBenchmark} from "../src/AntibodyBenchmark.sol";
 import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 
 /// @notice The vault's promises, asserted across histories the fuzzer invents.
@@ -66,7 +67,21 @@ contract AntibodyVaultInvariantsTest is BaseTest {
         PoolKey[] memory universe = new PoolKey[](2);
         universe[0] = fine;
         universe[1] = standard;
-        vault = new AntibodyVault(poolManager, hook, universe, false, curator, 600, "Antibody Vault", "abVAULT");
+        vault = new AntibodyVault(
+            AntibodyVault.Config({
+                poolManager: poolManager,
+                hook: hook,
+                benchmark: new AntibodyBenchmark(poolManager),
+                assetIsToken0: false,
+                curator: curator,
+                twapWindow: 600,
+                performanceFeeBps: 2_000,
+                epochLength: 1 days
+            }),
+            universe,
+            "Antibody Vault",
+            "abVAULT"
+        );
 
         address[] memory depositors = new address[](3);
         depositors[0] = makeAddr("depositor-a");
@@ -86,7 +101,7 @@ contract AntibodyVaultInvariantsTest is BaseTest {
         // Age the price record once so the very first call has something to value against.
         handler.passTime(12);
 
-        bytes4[] memory selectors = new bytes4[](8);
+        bytes4[] memory selectors = new bytes4[](9);
         selectors[0] = VaultHandler.deposit.selector;
         selectors[1] = VaultHandler.redeem.selector;
         selectors[2] = VaultHandler.redeemInKind.selector;
@@ -95,6 +110,7 @@ contract AntibodyVaultInvariantsTest is BaseTest {
         selectors[5] = VaultHandler.trade.selector;
         selectors[6] = VaultHandler.passTime.selector;
         selectors[7] = VaultHandler.deposit.selector; // entries twice as likely: a vault needs holders
+        selectors[8] = VaultHandler.crystallize.selector;
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
         targetContract(address(handler));
     }
@@ -107,6 +123,13 @@ contract AntibodyVaultInvariantsTest is BaseTest {
             console.log("a share's value now, wei per 1e24 shares:", vault.convertToAssets(1e24));
         }
         assertEq(handler.dilutions(), 0, "an entry or exit diluted the holders who stayed");
+    }
+
+    /// @dev The curator is paid only for rising above the high-water mark, and never more than the
+    ///      agreed share of what the period actually beat its benchmark by.
+    function invariant_feesAreEarned_andNeverOvercharged() public view {
+        assertEq(handler.unearnedFees(), 0, "a fee was charged without a new high-water mark");
+        assertEq(handler.overcharges(), 0, "a fee exceeded the agreed share of the outperformance");
     }
 
     /// @dev Between operations the vault holds its idle capital as ERC-6909 claims in the
@@ -133,14 +156,16 @@ contract AntibodyVaultInvariantsTest is BaseTest {
         assertGt(handler.deposits(), 0, "the campaign never deposited");
         console.log("succeeded: deposits %s, redeems %s, in-kind %s", handler.deposits(), handler.redeems(), handler.inKind());
         console.log("succeeded: withdraws %s, rebalances %s, trades %s", handler.withdraws(), handler.rebalances(), handler.trades());
+        console.log("crystallized %s periods, %s with a fee", handler.crystallizations(), handler.feesPaid());
         for (uint256 i = 0; i < handler.refusalKindCount(); i++) {
             bytes4 kind = handler.refusalKinds(i);
             console.log("refused:", vm.toString(abi.encodePacked(kind)), handler.refusals(kind));
         }
 
         handler.passTime(12);
-        for (uint256 i = 0; i < handler.depositorCount(); i++) {
-            address holder = handler.depositorAt(i);
+        // Every holder — the curator included, who holds whatever fees they have been paid.
+        for (uint256 i = 0; i <= handler.depositorCount(); i++) {
+            address holder = i < handler.depositorCount() ? handler.depositorAt(i) : curator;
             uint256 shares = vault.balanceOf(holder);
             if (shares == 0) continue;
             vm.prank(holder);

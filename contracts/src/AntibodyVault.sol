@@ -20,6 +20,7 @@ import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {CurrencySettler} from "@openzeppelin/uniswap-hooks/src/utils/CurrencySettler.sol";
 
 import {AntibodyHook} from "./AntibodyHook.sol";
+import {AntibodyBenchmark} from "./AntibodyBenchmark.sol";
 import {PositionValue} from "./libraries/PositionValue.sol";
 
 /// @title AntibodyVault
@@ -57,10 +58,20 @@ import {PositionValue} from "./libraries/PositionValue.sol";
 ///      holders who stay are left with exactly their slices, untouched. `redeemInKind` skips the
 ///      swap and pays both tokens, for exits too large to swap cheaply.
 ///
+///      ── What the curator is paid for ────────────────────────────────────────────────────────
+///
+///      Beating doing nothing. Each fee period opens by freezing a copy of the vault's positions in
+///      `AntibodyBenchmark`; the copy earns fees in the same pools but never moves. A deposit adds
+///      the same asset to the copy and an exit slices it exactly as it slices the vault, so money
+///      moving in or out is never mistaken for skill. At the period's end `crystallize` compares the
+///      two at the price record and pays the curator `performanceFeeBps` of the outperformance per
+///      share — only above its high-water mark, so a curator is never paid twice for recovering
+///      what they lost. The fee is minted as shares, so no token moves.
+///
 ///      ── No admin ─────────────────────────────────────────────────────────────────────────────
 ///
 ///      There is no owner, no admin withdrawal, no pause, and no proxy. The curator, the pool
-///      universe and the price window are fixed at construction.
+///      universe, the price window, the fee rate and the fee period are fixed at construction.
 contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     using SafeERC20 for IERC20;
     using StateLibrary for IPoolManager;
@@ -97,6 +108,18 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         int24 tickUpper;
     }
 
+    /// @notice Everything fixed at construction, bar the pools and the share token's name.
+    struct Config {
+        IPoolManager poolManager;
+        AntibodyHook hook;
+        AntibodyBenchmark benchmark;
+        bool assetIsToken0;
+        address curator;
+        uint32 twapWindow;
+        uint16 performanceFeeBps;
+        uint32 epochLength;
+    }
+
     enum Callback {
         Deposit,
         Rebalance,
@@ -118,6 +141,9 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     error RebalanceLossTooLarge();
     error InsufficientProceeds();
     error SwapLimitReached();
+    error FeeTooHigh();
+    error EpochOutOfBounds();
+    error EpochNotOver();
 
     // ─────────────────────────────────────────────────────────────────────────────
     // Constants
@@ -139,7 +165,16 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     uint32 public constant MIN_WINDOW = 60;
     uint32 public constant MAX_WINDOW = 3_600;
 
+    /// @notice The highest performance fee any vault may charge: 30% of outperformance.
+    uint16 public constant MAX_PERFORMANCE_FEE_BPS = 3_000;
+
+    uint32 public constant MIN_EPOCH = 1 hours;
+    uint32 public constant MAX_EPOCH = 90 days;
+
     uint256 private constant Q96 = 0x1000000000000000000000000;
+
+    /// @dev Outperformance per share is kept at this scale so it survives division by a large supply.
+    int256 private constant PER_SHARE = 1e36;
 
     // ─────────────────────────────────────────────────────────────────────────────
     // Configuration — fixed at construction
@@ -147,7 +182,10 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
 
     IPoolManager public immutable poolManager;
     AntibodyHook public immutable hook;
+    AntibodyBenchmark public immutable benchmark;
     address public immutable curator;
+    uint16 public immutable performanceFeeBps;
+    uint32 public immutable epochLength;
     uint32 public immutable twapWindow;
     bool public immutable assetIsToken0;
     Currency public immutable currency0;
@@ -156,26 +194,36 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     PoolKey[] private _pools;
     Range[] private _ranges;
 
+    // ── The benchmark: the vault as it would be had the curator done nothing this period ──
+
+    AntibodyBenchmark.Holding[] private _book;
+    uint256 public bookIdle0;
+    uint256 public bookIdle1;
+    uint64 public epochStart;
+
+    /// @notice Outperformance per share, summed over every period so far, scaled by 1e36. Falls when
+    ///         the curator underperforms.
+    int256 public cumulativeExcessPerShare;
+
+    /// @notice The highest `cumulativeExcessPerShare` a fee has been charged up to.
+    int256 public highWaterMark;
+
     event Rebalanced(address indexed curator, uint256 navBefore, uint256 navAfter, uint256 actions);
+    event Crystallized(
+        uint64 indexed epochStart, uint256 nav, uint256 benchmarkNav, int256 excess, uint256 feeAssets, uint256 feeShares
+    );
     event RedeemedInKind(address indexed owner, address indexed receiver, uint256 shares, uint256 amount0, uint256 amount1);
 
     // ─────────────────────────────────────────────────────────────────────────────
 
-    constructor(
-        IPoolManager poolManager_,
-        AntibodyHook hook_,
-        PoolKey[] memory pools,
-        bool assetIsToken0_,
-        address curator_,
-        uint32 twapWindow_,
-        string memory name_,
-        string memory symbol_
-    )
+    constructor(Config memory c, PoolKey[] memory pools, string memory name_, string memory symbol_)
         ERC20(name_, symbol_)
-        ERC4626(IERC20(Currency.unwrap(assetIsToken0_ ? pools[0].currency0 : pools[0].currency1)))
+        ERC4626(IERC20(Currency.unwrap(c.assetIsToken0 ? pools[0].currency0 : pools[0].currency1)))
     {
         if (pools.length == 0 || pools.length > MAX_POOLS) revert BadUniverse();
-        if (twapWindow_ < MIN_WINDOW || twapWindow_ > MAX_WINDOW) revert WindowOutOfBounds();
+        if (c.twapWindow < MIN_WINDOW || c.twapWindow > MAX_WINDOW) revert WindowOutOfBounds();
+        if (c.performanceFeeBps > MAX_PERFORMANCE_FEE_BPS) revert FeeTooHigh();
+        if (c.epochLength < MIN_EPOCH || c.epochLength > MAX_EPOCH) revert EpochOutOfBounds();
 
         // One pair, one hook. The price record that values everything comes from the first pool,
         // and it is only meaningful for the others if they trade the same two tokens.
@@ -183,18 +231,22 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
             if (
                 Currency.unwrap(pools[i].currency0) != Currency.unwrap(pools[0].currency0)
                     || Currency.unwrap(pools[i].currency1) != Currency.unwrap(pools[0].currency1)
-                    || address(pools[i].hooks) != address(hook_)
+                    || address(pools[i].hooks) != address(c.hook)
             ) revert BadUniverse();
             _pools.push(pools[i]);
         }
 
-        poolManager = poolManager_;
-        hook = hook_;
-        curator = curator_;
-        twapWindow = twapWindow_;
-        assetIsToken0 = assetIsToken0_;
+        poolManager = c.poolManager;
+        hook = c.hook;
+        benchmark = c.benchmark;
+        curator = c.curator;
+        twapWindow = c.twapWindow;
+        performanceFeeBps = c.performanceFeeBps;
+        epochLength = c.epochLength;
+        assetIsToken0 = c.assetIsToken0;
         currency0 = pools[0].currency0;
         currency1 = pools[0].currency1;
+        epochStart = uint64(block.timestamp);
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -210,20 +262,31 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
 
     /// @notice Token amounts the vault owns at `sqrtPriceX96`: idle claims and balances, every
     ///         position's principal, and every position's uncollected fees.
+    /// @dev Valued through `AntibodyBenchmark`, the same code that values the benchmark — so the
+    ///      vault and the thing it is measured against can never be priced differently.
     function holdings(uint160 sqrtPriceX96) public view returns (uint256 amount0, uint256 amount1) {
-        (amount0, amount1) = _idle();
-        for (uint256 i = 0; i < _ranges.length; i++) {
-            Range memory r = _ranges[i];
-            PoolId id = _pools[r.pool].toId();
-            (uint128 liquidity, uint256 g0, uint256 g1) =
-                poolManager.getPositionInfo(id, address(this), r.tickLower, r.tickUpper, bytes32(0));
-            if (liquidity == 0) continue;
-            (uint256 p0, uint256 p1) = PositionValue.principal(sqrtPriceX96, r.tickLower, r.tickUpper, liquidity);
-            (uint256 f0, uint256 f1) =
-                PositionValue.feesEarned(poolManager, id, r.tickLower, r.tickUpper, liquidity, g0, g1);
-            amount0 += p0 + f0;
-            amount1 += p1 + f1;
-        }
+        (AntibodyBenchmark.Holding[] memory book, uint256 u0, uint256 u1) =
+            benchmark.capture(address(this), _rangesAsHoldings());
+        (amount0, amount1) = benchmark.amounts(book, sqrtPriceX96);
+        (uint256 i0, uint256 i1) = _idle();
+        amount0 += i0 + u0;
+        amount1 += i1 + u1;
+    }
+
+    /// @notice What the vault would hold now, in the asset at the price record, had the curator
+    ///         done nothing since this period began — with every deposit and exit applied to it.
+    function benchmarkAssets() public view returns (uint256) {
+        uint160 sqrtPrice = TickMath.getSqrtPriceAtTick(priceRecordTick());
+        (uint256 a0, uint256 a1) = benchmark.amounts(_book, sqrtPrice);
+        return _inAsset(a0 + bookIdle0, a1 + bookIdle1, sqrtPrice);
+    }
+
+    function bookLength() external view returns (uint256) {
+        return _book.length;
+    }
+
+    function bookAt(uint256 i) external view returns (AntibodyBenchmark.Holding memory) {
+        return _book[i];
     }
 
     /// @notice The time-weighted mean of the first pool's truncated price record over `twapWindow`.
@@ -275,6 +338,10 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         // Straight into the PoolManager as a claim, where the curator's rebalances can use it
         // without a token transfer.
         poolManager.unlock(abi.encode(Callback.Deposit, abi.encode(assets)));
+
+        // Had the curator done nothing, this deposit would be sitting idle in the benchmark too.
+        if (assetIsToken0) bookIdle0 += assets;
+        else bookIdle1 += assets;
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -291,6 +358,75 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
 
         if (navAfter * 10_000 < navBefore * (10_000 - MAX_REBALANCE_LOSS_BPS)) revert RebalanceLossTooLarge();
         emit Rebalanced(msg.sender, navBefore, navAfter, actions.length);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Performance
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    /// @notice Close the fee period: compare the vault with its benchmark, pay the curator their
+    ///         share of any outperformance above the high-water mark, and open the next period from
+    ///         where the vault now stands. Anyone may call it once the period is over.
+    function crystallize() external nonReentrant returns (uint256 feeShares) {
+        if (block.timestamp < uint256(epochStart) + epochLength) revert EpochNotOver();
+        _requireCalmPrice();
+
+        uint256 supply = totalSupply();
+        if (supply > 0) {
+            uint256 nav = totalAssets();
+            uint256 benchmarkNav = benchmarkAssets();
+            int256 excess = int256(nav) - int256(benchmarkNav);
+            cumulativeExcessPerShare += (excess * PER_SHARE) / int256(supply);
+
+            uint256 feeAssets;
+            if (cumulativeExcessPerShare > highWaterMark) {
+                uint256 aboveMark = (uint256(cumulativeExcessPerShare - highWaterMark) * supply) / uint256(PER_SHARE);
+                feeAssets = (aboveMark * performanceFeeBps) / 10_000;
+                highWaterMark = cumulativeExcessPerShare;
+                // Shares worth exactly `feeAssets` once minted: the holders give up the fee and no more.
+                if (feeAssets > 0 && feeAssets < nav) {
+                    feeShares = FullMath.mulDiv(feeAssets, supply, nav - feeAssets);
+                    _mint(curator, feeShares);
+                }
+            }
+            emit Crystallized(epochStart, nav, benchmarkNav, excess, feeAssets, feeShares);
+        }
+        _startEpoch();
+    }
+
+    /// @dev Freeze the vault as it stands. The book holds the same liquidity in the same ranges and
+    ///      starts earning from now; whatever the real positions earned and have not collected is
+    ///      carried as idle, so the book opens worth exactly what the vault is.
+    function _startEpoch() private {
+        delete _book;
+        (AntibodyBenchmark.Holding[] memory book, uint256 u0, uint256 u1) =
+            benchmark.capture(address(this), _rangesAsHoldings());
+        for (uint256 i = 0; i < book.length; i++) {
+            if (book[i].liquidity > 0) _book.push(book[i]);
+        }
+        (uint256 i0, uint256 i1) = _idle();
+        bookIdle0 = i0 + u0;
+        bookIdle1 = i1 + u1;
+        epochStart = uint64(block.timestamp);
+    }
+
+    /// @dev Scale the benchmark by `num / den`, as an exit scales the vault.
+    function _scaleBook(uint256 num, uint256 den) private {
+        for (uint256 i = 0; i < _book.length; i++) {
+            _book[i].liquidity = uint128(FullMath.mulDiv(_book[i].liquidity, num, den));
+        }
+        bookIdle0 = FullMath.mulDiv(bookIdle0, num, den);
+        bookIdle1 = FullMath.mulDiv(bookIdle1, num, den);
+    }
+
+    function _rangesAsHoldings() private view returns (AntibodyBenchmark.Holding[] memory list) {
+        list = new AntibodyBenchmark.Holding[](_ranges.length);
+        for (uint256 i = 0; i < _ranges.length; i++) {
+            Range memory r = _ranges[i];
+            list[i].poolId = _pools[r.pool].toId();
+            list[i].tickLower = r.tickLower;
+            list[i].tickUpper = r.tickUpper;
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -369,6 +505,8 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         _requireCalmPrice();
         if (_msgSender() != owner) _spendAllowance(owner, _msgSender(), shares);
         supply = totalSupply();
+        // The benchmark loses exactly the slice the vault is about to lose.
+        _scaleBook(supply - shares, supply);
         _burn(owner, shares);
     }
 
