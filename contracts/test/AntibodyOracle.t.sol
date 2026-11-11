@@ -68,7 +68,7 @@ contract AntibodyOracleTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             address(this),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
 
@@ -88,7 +88,7 @@ contract AntibodyOracleTest is BaseTest {
 
         (uint32 blockTimestamp,,,, bool initialized) = hook.observationsById(poolId, 0);
         assertTrue(initialized, "a pool must open with a price on record");
-        assertEq(blockTimestamp, uint32(block.timestamp));
+        assertEq(blockTimestamp, uint32(vm.getBlockTimestamp()));
     }
 
     /// @dev One record per block, however busy the block. A second write in the same block would
@@ -223,8 +223,8 @@ contract AntibodyOracleTest is BaseTest {
     }
 
     function _nextBlock(uint256 secondsLater) internal {
-        vm.roll(block.number + 1);
-        vm.warp(block.timestamp + secondsLater);
+        vm.roll(vm.getBlockNumber() + 1);
+        vm.warp(vm.getBlockTimestamp() + secondsLater);
     }
 
     function _fund(address who, Currency c0, Currency c1) internal {
@@ -238,6 +238,6 @@ contract AntibodyOracleTest is BaseTest {
 
     function _swap(address who, bool zeroForOne, uint256 amountIn) internal returns (BalanceDelta) {
         vm.prank(who, who);
-        return swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, block.timestamp + 1);
+        return swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1);
     }
 }

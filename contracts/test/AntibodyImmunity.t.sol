@@ -93,7 +93,7 @@ contract AntibodyImmunityTest is BaseTest {
 
         (uint32 exits, uint32 lastBlock) = hook.immunity(attacker);
         assertEq(exits, 1, "a confirmed sandwich exit must be recorded against the trader");
-        assertEq(lastBlock, uint32(block.number));
+        assertEq(lastBlock, uint32(vm.getBlockNumber()));
     }
 
     /// @dev Only a *confirmed* exit counts. A size anomaly is not evidence of sandwiching, and
@@ -138,14 +138,14 @@ contract AntibodyImmunityTest is BaseTest {
         _sandwich(poolA);
         (, uint24 once,,) = hook.quote(idB, attacker, true, TYPICAL);
 
-        vm.roll(block.number + 5);
+        vm.roll(vm.getBlockNumber() + 5);
         _sandwich(poolA);
         (, uint24 twice,,) = hook.quote(idB, attacker, true, TYPICAL);
 
         assertGt(twice, once, "a second confirmed sandwich must cost more than the first");
 
         for (uint256 i = 0; i < 10; i++) {
-            vm.roll(block.number + 5);
+            vm.roll(vm.getBlockNumber() + 5);
             _sandwich(poolA);
         }
         (, uint24 many,,) = hook.quote(idB, attacker, true, TYPICAL);
@@ -163,12 +163,12 @@ contract AntibodyImmunityTest is BaseTest {
         (, uint24 fresh,,) = hook.quote(idB, attacker, true, TYPICAL);
         assertGt(fresh, hook.baseFeeOf(idB), "the memory is live immediately after the attack");
 
-        vm.roll(block.number + hook.IMMUNITY_WINDOW() / 2);
+        vm.roll(vm.getBlockNumber() + hook.IMMUNITY_WINDOW() / 2);
         (, uint24 half,,) = hook.quote(idB, attacker, true, TYPICAL);
         assertLt(half, fresh, "the memory must fade with distance");
         assertGt(half, hook.baseFeeOf(idB), "but it is still present halfway through the window");
 
-        vm.roll(block.number + hook.IMMUNITY_WINDOW());
+        vm.roll(vm.getBlockNumber() + hook.IMMUNITY_WINDOW());
         (IAntibodySignal.Signal signal, uint24 expired,,) = hook.quote(idB, attacker, true, TYPICAL);
         assertEq(expired, hook.baseFeeOf(idB), "past the window the trader is a stranger again");
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.None));
@@ -201,7 +201,7 @@ contract AntibodyImmunityTest is BaseTest {
         _sandwich(poolA);
 
         amount = bound(amount, 0.001 ether, 5_000 ether);
-        vm.roll(block.number + bound(elapsed, 0, hook.IMMUNITY_WINDOW() * 2));
+        vm.roll(vm.getBlockNumber() + bound(elapsed, 0, hook.IMMUNITY_WINDOW() * 2));
 
         (, uint24 fee,,) = hook.quote(idB, attacker, true, amount);
         assertLe(fee, hook.MAX_TOTAL_FEE());
@@ -229,7 +229,7 @@ contract AntibodyImmunityTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             address(this),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }
@@ -245,12 +245,12 @@ contract AntibodyImmunityTest is BaseTest {
 
     function _swap(PoolKey memory key, address who, bool zeroForOne, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1);
     }
 
     function _calibrate(PoolKey memory key) internal {
         for (uint256 i = 0; i < hook.minSamples() + 3; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(key, honest, true, TYPICAL);
         }
     }

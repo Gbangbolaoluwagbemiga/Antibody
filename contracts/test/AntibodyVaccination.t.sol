@@ -141,7 +141,7 @@ contract AntibodyVaccinationTest is BaseTest {
 
         // Pool B's real flow is an order of magnitude larger.
         for (uint256 i = 0; i < 40; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(b, honest, true, TYPICAL * 10);
         }
 
@@ -181,7 +181,7 @@ contract AntibodyVaccinationTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             address(this),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }
@@ -197,7 +197,7 @@ contract AntibodyVaccinationTest is BaseTest {
 
     function _swap(PoolKey memory key, address who, bool zeroForOne, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1);
     }
 
     /// @dev Builds a donor that genuinely qualifies: enough observed swaps, enough *distinct*
@@ -212,13 +212,13 @@ contract AntibodyVaccinationTest is BaseTest {
             address trader = address(uint160(uint256(keccak256(abi.encode("calibrator", t)))));
             _fundOne(trader);
             for (uint256 i = 0; i < perTrader; i++) {
-                vm.roll(block.number + 1);
+                vm.roll(vm.getBlockNumber() + 1);
                 _swap(key, trader, true, TYPICAL);
             }
         }
 
         // Age is the qualification an attacker cannot manufacture, so the honest path waits too.
-        vm.roll(block.number + hook.MIN_DONOR_AGE());
+        vm.roll(vm.getBlockNumber() + hook.MIN_DONOR_AGE());
     }
 
     function _fundOne(address who) internal {

@@ -172,9 +172,9 @@ abstract contract VaultHarness is BaseTest {
 
     function _endPeriod() internal {
         uint256 end = uint256(vault.epochStart()) + vault.epochLength();
-        if (block.timestamp + 720 < end) {
+        if (vm.getBlockTimestamp() + 720 < end) {
             vm.warp(end - 720);
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
         }
         _age();
     }
@@ -255,18 +255,18 @@ abstract contract VaultHarness is BaseTest {
             type(uint128).max,
             type(uint128).max,
             makeAddr("background"),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }
 
     function _swapAs(address who, PoolKey memory key, bool zeroForOne, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1);
     }
 
     function _nextBlock(uint256 secondsLater) internal {
-        vm.roll(block.number + 1);
-        vm.warp(block.timestamp + secondsLater);
+        vm.roll(vm.getBlockNumber() + 1);
+        vm.warp(vm.getBlockTimestamp() + secondsLater);
     }
 }

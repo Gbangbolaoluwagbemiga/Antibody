@@ -200,9 +200,9 @@ contract VaultHandler is Test {
     ///      against the contract's own numbers.
     function crystallize(uint256 seed) external {
         uint256 end = uint256(vault.epochStart()) + vault.epochLength();
-        if (block.timestamp < end) {
+        if (vm.getBlockTimestamp() < end) {
             vm.warp(end);
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
         }
         _passTime(seed);
 
@@ -323,11 +323,11 @@ contract VaultHandler is Test {
 
     function _swap(PoolKey memory key, bool zeroForOne, uint256 amountIn) internal {
         vm.prank(trader, trader);
-        router.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", trader, block.timestamp + 1);
+        router.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", trader, vm.getBlockTimestamp() + 1);
     }
 
     function _nextBlock(uint256 secondsLater) internal {
-        vm.roll(block.number + 1);
-        vm.warp(block.timestamp + secondsLater);
+        vm.roll(vm.getBlockNumber() + 1);
+        vm.warp(vm.getBlockTimestamp() + secondsLater);
     }
 }

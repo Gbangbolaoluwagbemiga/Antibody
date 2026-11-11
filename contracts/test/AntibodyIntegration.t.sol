@@ -79,7 +79,7 @@ contract AntibodyIntegrationTest is BaseTest {
         tickUpper = TickMath.maxUsableTick(key.tickSpacing);
 
         positionManager.mint(
-            key, tickLower, tickUpper, 100_000e18, type(uint128).max, type(uint128).max, address(this), block.timestamp, ""
+            key, tickLower, tickUpper, 100_000e18, type(uint128).max, type(uint128).max, address(this), vm.getBlockTimestamp(), ""
         );
 
         _fund(attacker);
@@ -115,7 +115,7 @@ contract AntibodyIntegrationTest is BaseTest {
         assertEq(samplesAfter, 1, "sample count must increment in the callback");
         assertGt(ratioAfter, 0, "size-ratio EWMA must be written, not left at zero");
         assertGt(impactAfter, 0, "realized-impact EWMA must be written");
-        assertEq(blockAfter, uint32(block.number), "block stamp must be written");
+        assertEq(blockAfter, uint32(vm.getBlockNumber()), "block stamp must be written");
 
         // Silence unused-variable warnings while keeping the "before" reads explicit above.
         devBefore;
@@ -126,7 +126,7 @@ contract AntibodyIntegrationTest is BaseTest {
     /// @dev State must accumulate across swaps, not merely be written once.
     function test_baseline_accumulatesAcrossSwaps() public {
         for (uint256 i = 0; i < 10; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(honest, i % 2 == 0, TYPICAL_SWAP);
         }
 
@@ -145,7 +145,7 @@ contract AntibodyIntegrationTest is BaseTest {
         assertFalse(hook.isCalibrated(poolId));
 
         for (uint256 i = 0; i < hook.minSamples(); i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(honest, i % 2 == 0, TYPICAL_SWAP);
         }
 
@@ -155,7 +155,7 @@ contract AntibodyIntegrationTest is BaseTest {
 
         // Feed a regime of consistently larger trades. The pool's notion of "normal" must follow.
         for (uint256 i = 0; i < 40; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(honest, i % 2 == 0, TYPICAL_SWAP * 20);
         }
 
@@ -277,7 +277,7 @@ contract AntibodyIntegrationTest is BaseTest {
         _fund(bystander);
 
         // Well clear of any in-block reversal or recency effect.
-        vm.roll(block.number + 20);
+        vm.roll(vm.getBlockNumber() + 20);
 
         (IAntibodySignal.Signal controlSignal,,,) = hook.quote(poolId, bystander, true, TYPICAL_SWAP);
         assertEq(uint8(controlSignal), uint8(IAntibodySignal.Signal.None), "the control must actually be unflagged");
@@ -285,7 +285,7 @@ contract AntibodyIntegrationTest is BaseTest {
         uint256 controlGrowth = _feeGrowthFromSwap(bystander, true, TYPICAL_SWAP);
 
         // Identical size, this time as the exit leg of a sandwich.
-        vm.roll(block.number + 20);
+        vm.roll(vm.getBlockNumber() + 20);
         _swap(attacker, true, TYPICAL_SWAP);
         _swap(victim, true, TYPICAL_SWAP);
         uint256 sandwichGrowth = _feeGrowthFromSwap(attacker, false, TYPICAL_SWAP);
@@ -319,7 +319,7 @@ contract AntibodyIntegrationTest is BaseTest {
 
         // Establish a recent trade for this address, then observe the surcharge decay.
         _swap(attacker, true, TYPICAL_SWAP);
-        uint256 startBlock = block.number;
+        uint256 startBlock = vm.getBlockNumber();
 
         uint24 previous = type(uint24).max;
         for (uint256 elapsed = 0; elapsed < hook.DECAY_WINDOW(); elapsed++) {
@@ -363,7 +363,7 @@ contract AntibodyIntegrationTest is BaseTest {
     function test_normalFlow_paysBaseFeeAndIsNotFlagged() public {
         _calibrate();
 
-        vm.roll(block.number + 20);
+        vm.roll(vm.getBlockNumber() + 20);
         (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(poolId, honest, true, TYPICAL_SWAP);
 
         assertEq(uint8(signal), uint8(IAntibodySignal.Signal.None), "ordinary flow must not be flagged");
@@ -395,7 +395,7 @@ contract AntibodyIntegrationTest is BaseTest {
     function test_coldPool_statisticalDetectorIsSuppressed() public {
         // Deliberately below minSamples.
         for (uint256 i = 0; i < 3; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(honest, i % 2 == 0, TYPICAL_SWAP);
         }
 
@@ -439,7 +439,7 @@ contract AntibodyIntegrationTest is BaseTest {
         blocksElapsed = uint8(bound(blocksElapsed, 0, 20));
 
         _swap(attacker, true, TYPICAL_SWAP);
-        vm.roll(block.number + blocksElapsed);
+        vm.roll(vm.getBlockNumber() + blocksElapsed);
 
         (, uint24 totalFee,,) = hook.quote(poolId, attacker, true, amount);
 
@@ -483,24 +483,24 @@ contract AntibodyIntegrationTest is BaseTest {
         });
         poolManager.initialize(plainKey, SQRT_PRICE_1_1);
         positionManager.mint(
-            plainKey, tickLower, tickUpper, 100_000e18, type(uint128).max, type(uint128).max, address(this), block.timestamp, ""
+            plainKey, tickLower, tickUpper, 100_000e18, type(uint128).max, type(uint128).max, address(this), vm.getBlockTimestamp(), ""
         );
 
         // Warm both pools so the comparison is steady-state, not first-touch cold-SSTORE.
         _swap(honest, true, TYPICAL_SWAP);
         vm.prank(honest, honest);
-        swapRouter.swapExactTokensForTokens(TYPICAL_SWAP, 0, true, plainKey, "", honest, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(TYPICAL_SWAP, 0, true, plainKey, "", honest, vm.getBlockTimestamp() + 1);
 
-        vm.roll(block.number + 5);
+        vm.roll(vm.getBlockNumber() + 5);
 
         vm.prank(honest, honest);
         uint256 g0 = gasleft();
-        swapRouter.swapExactTokensForTokens(TYPICAL_SWAP, 0, true, plainKey, "", honest, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(TYPICAL_SWAP, 0, true, plainKey, "", honest, vm.getBlockTimestamp() + 1);
         uint256 plainGas = g0 - gasleft();
 
         vm.prank(honest, honest);
         g0 = gasleft();
-        swapRouter.swapExactTokensForTokens(TYPICAL_SWAP, 0, true, key, "", honest, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(TYPICAL_SWAP, 0, true, key, "", honest, vm.getBlockTimestamp() + 1);
         uint256 hookedGas = g0 - gasleft();
 
         emit log_named_uint("gas: hookless swap", plainGas);
@@ -531,7 +531,7 @@ contract AntibodyIntegrationTest is BaseTest {
     function _swap(address who, bool zeroForOne, uint256 amountIn) internal returns (BalanceDelta) {
         vm.prank(who, who);
         return swapRouter.swapExactTokensForTokens(
-            amountIn, 0, zeroForOne, key, "", who, block.timestamp + 1
+            amountIn, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1
         );
     }
 
@@ -539,7 +539,7 @@ contract AntibodyIntegrationTest is BaseTest {
     ///      detector is live and the baseline reflects a calm regime.
     function _calibrate() internal {
         for (uint256 i = 0; i < hook.minSamples() + 5; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(honest, i % 2 == 0, TYPICAL_SWAP);
         }
     }

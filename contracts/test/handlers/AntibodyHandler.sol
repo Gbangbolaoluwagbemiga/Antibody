@@ -71,7 +71,7 @@ contract AntibodyHandler is CommonBase, StdCheats, StdUtils {
         _record(key, who, zeroForOne, amount);
 
         vm.prank(who, who);
-        try router.swapExactTokensForTokens(amount, 0, zeroForOne, key, "", who, block.timestamp + 1) {
+        try router.swapExactTokensForTokens(amount, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1) {
             swapCalls++;
         } catch {
             reverts++;
@@ -87,14 +87,14 @@ contract AntibodyHandler is CommonBase, StdCheats, StdUtils {
         amount = bound(amount, 0.01 ether, 50 ether);
 
         vm.prank(attacker, attacker);
-        try router.swapExactTokensForTokens(amount, 0, true, key, "", attacker, block.timestamp + 1) {} catch { reverts++; return; }
+        try router.swapExactTokensForTokens(amount, 0, true, key, "", attacker, vm.getBlockTimestamp() + 1) {} catch { reverts++; return; }
 
         vm.prank(victim, victim);
-        try router.swapExactTokensForTokens(amount / 4, 0, true, key, "", victim, block.timestamp + 1) {} catch {}
+        try router.swapExactTokensForTokens(amount / 4, 0, true, key, "", victim, vm.getBlockTimestamp() + 1) {} catch {}
 
         _record(key, attacker, false, amount);
         vm.prank(attacker, attacker);
-        try router.swapExactTokensForTokens(amount, 0, false, key, "", attacker, block.timestamp + 1) {
+        try router.swapExactTokensForTokens(amount, 0, false, key, "", attacker, vm.getBlockTimestamp() + 1) {
             sandwichCalls++;
         } catch {
             reverts++;
@@ -108,10 +108,10 @@ contract AntibodyHandler is CommonBase, StdCheats, StdUtils {
         amount = bound(amount, 0.01 ether, 50 ether);
 
         vm.prank(who, who);
-        try router.swapExactTokensForTokens(amount, 0, true, key, "", who, block.timestamp + 1) {} catch { reverts++; return; }
+        try router.swapExactTokensForTokens(amount, 0, true, key, "", who, vm.getBlockTimestamp() + 1) {} catch { reverts++; return; }
 
         vm.prank(who, who);
-        try router.swapExactTokensForTokens(amount, 0, false, key, "", who, block.timestamp + 1) {
+        try router.swapExactTokensForTokens(amount, 0, false, key, "", who, vm.getBlockTimestamp() + 1) {
             roundTripCalls++;
         } catch {
             reverts++;
@@ -120,7 +120,7 @@ contract AntibodyHandler is CommonBase, StdCheats, StdUtils {
 
     /// @notice Let time pass, so decay paths are reachable.
     function advance(uint256 blocks) public {
-        vm.roll(block.number + bound(blocks, 1, 20_000));
+        vm.roll(vm.getBlockNumber() + bound(blocks, 1, 20_000));
     }
 
     function poolCount() external view returns (uint256) { return pools.length; }

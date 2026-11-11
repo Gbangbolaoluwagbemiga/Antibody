@@ -488,7 +488,7 @@ contract AntibodyVaultTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             makeAddr("background"),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }
@@ -538,11 +538,11 @@ contract AntibodyVaultTest is BaseTest {
 
     function _swapAs(address who, PoolKey memory key, bool zeroForOne, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1);
     }
 
     function _nextBlock(uint256 secondsLater) internal {
-        vm.roll(block.number + 1);
-        vm.warp(block.timestamp + secondsLater);
+        vm.roll(vm.getBlockNumber() + 1);
+        vm.warp(vm.getBlockTimestamp() + secondsLater);
     }
 }

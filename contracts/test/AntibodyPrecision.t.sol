@@ -170,7 +170,7 @@ contract AntibodyPrecisionTest is BaseTest, MEVBench {
             type(uint128).max,
             type(uint128).max,
             address(this),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }
@@ -186,13 +186,13 @@ contract AntibodyPrecisionTest is BaseTest, MEVBench {
 
     function _calibrate() internal {
         for (uint256 i = 0; i < hook.minSamples() + 3; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(actors[0], true, TYPICAL);
         }
     }
 
     function _swap(address who, bool zeroForOne, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, pool, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, pool, "", who, vm.getBlockTimestamp() + 1);
     }
 }

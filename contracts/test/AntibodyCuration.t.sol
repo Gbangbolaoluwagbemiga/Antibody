@@ -105,7 +105,7 @@ contract AntibodyCurationTest is VaultHarness {
         vault.crystallize();
 
         int256 fresh = registry.scoreOf(address(vault));
-        vm.warp(block.timestamp + registry.DECAY_SCALE());
+        vm.warp(vm.getBlockTimestamp() + registry.DECAY_SCALE());
         assertApproxEqAbs(registry.scoreOf(address(vault)), fresh / 2, 1, "half as much a month later");
     }
 

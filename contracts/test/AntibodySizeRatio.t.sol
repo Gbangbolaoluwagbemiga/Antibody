@@ -98,7 +98,7 @@ contract AntibodySizeRatioTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             address(this),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
 
@@ -136,7 +136,7 @@ contract AntibodySizeRatioTest is BaseTest {
     function test_exactOutput_scoresTheSameAsTheEquivalentExactInput() public {
         _sellUsdc(honest, ONE_WETH_IN_USDC);
 
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
         _buyExactWeth(other, ONE_WETH);
 
         (,, uint64 exactInScore) = hook.traderRecords(poolId, honest);
@@ -165,7 +165,7 @@ contract AntibodySizeRatioTest is BaseTest {
     ///      either side of the book.
     function test_sizeAnomaly_firesOnAWhale_inEitherToken() public {
         _calibrate();
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
 
         (IAntibodySignal.Signal sellingWeth,,,) = hook.quote(poolId, whale, wethIsToken0, 20 * ONE_WETH);
         (IAntibodySignal.Signal sellingUsdc,,,) = hook.quote(poolId, whale, !wethIsToken0, 20 * ONE_WETH_IN_USDC);
@@ -177,7 +177,7 @@ contract AntibodySizeRatioTest is BaseTest {
     /// @dev And the converse, so the fix cannot be satisfied by firing on everything.
     function test_ordinaryTrade_isNotFlagged_inEitherToken() public {
         _calibrate();
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
 
         (IAntibodySignal.Signal sellingWeth,,,) = hook.quote(poolId, whale, wethIsToken0, ONE_WETH);
         (IAntibodySignal.Signal sellingUsdc,,,) = hook.quote(poolId, whale, !wethIsToken0, ONE_WETH_IN_USDC);
@@ -190,7 +190,7 @@ contract AntibodySizeRatioTest is BaseTest {
     ///      is the path where the old measure was wrong twice over.
     function test_sizeAnomaly_firesOnAnExecutedExactOutputWhale() public {
         _calibrate();
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
 
         vm.expectEmit(true, true, false, false, address(hook));
         emit IAntibodySignal.ToxicFlowDetected(poolId, whale, IAntibodySignal.Signal.SizeAnomaly, 0, 0, 0);
@@ -225,18 +225,18 @@ contract AntibodySizeRatioTest is BaseTest {
 
     function _sellWeth(address who, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, wethIsToken0, key, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, wethIsToken0, key, "", who, vm.getBlockTimestamp() + 1);
     }
 
     function _sellUsdc(address who, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, !wethIsToken0, key, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, !wethIsToken0, key, "", who, vm.getBlockTimestamp() + 1);
     }
 
     function _buyExactWeth(address who, uint256 amountOut) internal {
         vm.prank(who, who);
         swapRouter.swapTokensForExactTokens(
-            amountOut, type(uint128).max, !wethIsToken0, key, "", who, block.timestamp + 1
+            amountOut, type(uint128).max, !wethIsToken0, key, "", who, vm.getBlockTimestamp() + 1
         );
     }
 
@@ -245,7 +245,7 @@ contract AntibodySizeRatioTest is BaseTest {
     function _calibrate() internal {
         uint256 swaps = uint256(hook.minSamples()) + 12;
         for (uint256 i = 0; i < swaps; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             uint256 halves = (i % 4) + 1; // 0.5, 1, 1.5, 2 WETH-equivalents
             if (i % 2 == 0) {
                 _sellWeth(honest, (ONE_WETH * halves) / 2);

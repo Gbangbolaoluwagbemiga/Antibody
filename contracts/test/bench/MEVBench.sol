@@ -101,7 +101,7 @@ abstract contract MEVBench is Test {
 
             // A fresh block per replay. In-block state from the previous one must not leak in, or
             // the harness measures its own ordering rather than the detector.
-            vm.roll(block.number + 10);
+            vm.roll(vm.getBlockNumber() + 10);
             _benchResetFlag();
 
             for (uint256 j = 0; j < traders.length; j++) {

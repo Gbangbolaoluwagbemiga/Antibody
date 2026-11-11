@@ -126,7 +126,7 @@ contract AntibodyInvariantsTest is BaseTest {
         for (uint256 a = 0; a < actors.length; a++) {
             (uint32 exits, uint32 lastFlagged) = hook.immunity(actors[a]);
             if (exits == 0 || lastFlagged == 0) continue;
-            if (block.number - lastFlagged < hook.IMMUNITY_WINDOW()) continue;
+            if (vm.getBlockNumber() - lastFlagged < hook.IMMUNITY_WINDOW()) continue;
 
             for (uint256 p = 0; p < pools.length; p++) {
                 (IAntibodySignal.Signal signal,,,) = hook.quote(pools[p].toId(), actors[a], true, 0.01 ether);
@@ -176,7 +176,7 @@ contract AntibodyInvariantsTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             address(this),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }

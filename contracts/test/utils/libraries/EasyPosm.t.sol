@@ -68,7 +68,7 @@ contract EasyPosmTest is Test, BaseTest {
             type(uint256).max,
             type(uint256).max,
             recipient,
-            block.timestamp + 1,
+            vm.getBlockTimestamp() + 1,
             Constants.ZERO_BYTES
         );
         assertEq(delta.amount0(), -int128(uint128(amount0 + 1 wei)));
@@ -95,7 +95,7 @@ contract EasyPosmTest is Test, BaseTest {
             amount0 + 1,
             amount1 + 1,
             recipient,
-            block.timestamp + 1,
+            vm.getBlockTimestamp() + 1,
             Constants.ZERO_BYTES
         );
         assertEq(delta.amount0(), -int128(uint128(amount0 + 1 wei)));
@@ -111,7 +111,7 @@ contract EasyPosmTest is Test, BaseTest {
             type(uint256).max,
             type(uint256).max,
             address(this),
-            block.timestamp + 1,
+            vm.getBlockTimestamp() + 1,
             Constants.ZERO_BYTES
         );
 
@@ -125,7 +125,7 @@ contract EasyPosmTest is Test, BaseTest {
         );
 
         BalanceDelta delta = positionManager.increaseLiquidity(
-            tokenId, liquidityToAdd, type(uint256).max, type(uint256).max, block.timestamp + 1, Constants.ZERO_BYTES
+            tokenId, liquidityToAdd, type(uint256).max, type(uint256).max, vm.getBlockTimestamp() + 1, Constants.ZERO_BYTES
         );
         assertEq(delta.amount0(), -int128(uint128(amount0 + 1 wei)));
         assertEq(delta.amount1(), -int128(uint128(amount1 + 1 wei)));
@@ -151,7 +151,7 @@ contract EasyPosmTest is Test, BaseTest {
             amount0 + 1,
             amount1 + 1,
             recipient,
-            block.timestamp + 1,
+            vm.getBlockTimestamp() + 1,
             Constants.ZERO_BYTES
         );
 
@@ -166,7 +166,7 @@ contract EasyPosmTest is Test, BaseTest {
 
         vm.deal(address(this), amount0 + 1);
         delta = positionManager.increaseLiquidity(
-            tokenId, liquidityToIncrease, amount0 + 1, amount1 + 1, block.timestamp + 1, Constants.ZERO_BYTES
+            tokenId, liquidityToIncrease, amount0 + 1, amount1 + 1, vm.getBlockTimestamp() + 1, Constants.ZERO_BYTES
         );
         assertEq(delta.amount0(), -int128(uint128(amount0 + 1 wei)));
         assertEq(delta.amount1(), -int128(uint128(amount1 + 1 wei)));
@@ -181,7 +181,7 @@ contract EasyPosmTest is Test, BaseTest {
             type(uint256).max,
             type(uint256).max,
             address(this),
-            block.timestamp + 1,
+            vm.getBlockTimestamp() + 1,
             Constants.ZERO_BYTES
         );
 
@@ -195,7 +195,7 @@ contract EasyPosmTest is Test, BaseTest {
         );
 
         BalanceDelta delta = positionManager.decreaseLiquidity(
-            tokenId, liquidityToRemove, 0, 0, address(this), block.timestamp + 1, Constants.ZERO_BYTES
+            tokenId, liquidityToRemove, 0, 0, address(this), vm.getBlockTimestamp() + 1, Constants.ZERO_BYTES
         );
         assertEq(delta.amount0(), int128(uint128(amount0)));
         assertEq(delta.amount1(), int128(uint128(amount1)));
@@ -210,12 +210,12 @@ contract EasyPosmTest is Test, BaseTest {
             type(uint256).max,
             type(uint256).max,
             address(this),
-            block.timestamp + 1,
+            vm.getBlockTimestamp() + 1,
             Constants.ZERO_BYTES
         );
 
         BalanceDelta delta =
-            positionManager.burn(tokenId, 0, 0, address(this), block.timestamp + 1, Constants.ZERO_BYTES);
+            positionManager.burn(tokenId, 0, 0, address(this), vm.getBlockTimestamp() + 1, Constants.ZERO_BYTES);
         assertEq(delta.amount0(), -mintDelta.amount0() - 1 wei);
         assertEq(delta.amount1(), -mintDelta.amount1() - 1 wei);
     }

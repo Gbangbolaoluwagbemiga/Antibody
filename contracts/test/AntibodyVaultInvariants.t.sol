@@ -218,7 +218,7 @@ contract AntibodyVaultInvariantsTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             makeAddr("background"),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }

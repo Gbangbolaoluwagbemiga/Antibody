@@ -71,7 +71,7 @@ contract AntibodyAdversarialTest is BaseTest {
         PoolKey memory attackerPool = _pool(60);
 
         for (uint256 i = 0; i < hook.minSamples() + 2; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(attackerPool, attacker, true, TYPICAL * 300);
         }
 
@@ -105,11 +105,11 @@ contract AntibodyAdversarialTest is BaseTest {
             address sybil = address(uint160(uint256(keccak256(abi.encode("sybil", i)))));
             _fund(sybil);
             for (uint256 j = 0; j < 5; j++) {
-                vm.roll(block.number + 1);
+                vm.roll(vm.getBlockNumber() + 1);
                 _swap(squatter, sybil, true, TYPICAL * 300);
             }
         }
-        vm.roll(block.number + hook.MIN_DONOR_AGE());
+        vm.roll(vm.getBlockNumber() + hook.MIN_DONOR_AGE());
 
         PoolKey memory victimPool = _pool(10);
         assertTrue(hook.vaccinated(victimPool.toId()), "a funded, patient attacker still qualifies");
@@ -119,7 +119,7 @@ contract AntibodyAdversarialTest is BaseTest {
         for (uint256 i = 0; i < hook.MIN_DONOR_TRADERS() + 3; i++) {
             address trader = address(uint160(uint256(keccak256(abi.encode("real", i)))));
             _fund(trader);
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(realPool, trader, true, TYPICAL);
         }
 
@@ -169,7 +169,7 @@ contract AntibodyAdversarialTest is BaseTest {
         PoolKey memory poolA = _pool(60);
         _calibrate(poolA);
 
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
         _swap(poolA, arb, true, TYPICAL * 2); // leg one of the route
         _swap(poolA, other, true, TYPICAL); // unrelated flow, in between
         _swap(poolA, arb, false, TYPICAL * 2); // route closes through the same pool
@@ -194,7 +194,7 @@ contract AntibodyAdversarialTest is BaseTest {
         // attack opens the pool's run rather than joining one already in progress -- otherwise this
         // test measures the run-nesting gap (covered separately below) instead of what it is named
         // for.
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
 
         // The round-trip route above, which the detector treats as a sandwich.
         _swap(poolA, arb, true, TYPICAL * 2);
@@ -230,7 +230,7 @@ contract AntibodyAdversarialTest is BaseTest {
     function test_selfDealtPool_cannotVaccinate() public {
         PoolKey memory attackerPool = _pool(60);
         for (uint256 i = 0; i < hook.minSamples() + 2; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(attackerPool, attacker, true, TYPICAL * 300);
         }
 
@@ -244,7 +244,7 @@ contract AntibodyAdversarialTest is BaseTest {
     function test_betterQualifiedPoolDisplacesTheSquatter() public {
         PoolKey memory squatter = _pool(60);
         for (uint256 i = 0; i < hook.minSamples() + 2; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(squatter, attacker, true, TYPICAL * 300);
         }
 
@@ -253,7 +253,7 @@ contract AntibodyAdversarialTest is BaseTest {
             address trader = address(uint160(uint256(keccak256(abi.encode("trader", i)))));
             _fund(trader);
             for (uint256 j = 0; j < 4; j++) {
-                vm.roll(block.number + 1);
+                vm.roll(vm.getBlockNumber() + 1);
                 _swap(real, trader, true, TYPICAL);
             }
         }
@@ -295,7 +295,7 @@ contract AntibodyAdversarialTest is BaseTest {
         // attack opens the pool's run rather than joining one already in progress -- otherwise this
         // test measures the run-nesting gap (covered separately below) instead of what it is named
         // for.
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
 
         _swap(pool, attacker, true, TYPICAL * 2);
         _swap(pool, other, true, TYPICAL);
@@ -318,7 +318,7 @@ contract AntibodyAdversarialTest is BaseTest {
         // Calibration's last swap sits in this block running the same direction, so without a roll
         // the attacker joins an existing run instead of opening one, and this measures the
         // run-nesting gap rather than the price of proof against the price of inference.
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
         _swap(pool, attacker, true, TYPICAL * 2);
         _swap(pool, other, true, TYPICAL);
         vm.recordLogs();
@@ -361,7 +361,7 @@ contract AntibodyAdversarialTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             address(this),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }
@@ -377,12 +377,12 @@ contract AntibodyAdversarialTest is BaseTest {
 
     function _swap(PoolKey memory key, address who, bool zeroForOne, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1);
     }
 
     function _calibrate(PoolKey memory key) internal {
         for (uint256 i = 0; i < hook.minSamples() + 3; i++) {
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
             _swap(key, other, true, TYPICAL);
         }
     }

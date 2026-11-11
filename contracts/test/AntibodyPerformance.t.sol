@@ -167,7 +167,7 @@ contract AntibodyPerformanceTest is VaultHarness {
         _endPeriod();
         vm.prank(makeAddr("anyone"));
         vault.crystallize();
-        assertEq(vault.epochStart(), block.timestamp, "a new period opened");
+        assertEq(vault.epochStart(), vm.getBlockTimestamp(), "a new period opened");
     }
 
     function test_feeRate_andPeriod_areBounded() public {

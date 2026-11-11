@@ -55,7 +55,7 @@ contract PositionValueTest is BaseTest {
         // Background depth, owned by someone else, so trades have somewhere to go.
         positionManager.mint(
             key, TickMath.minUsableTick(SPACING), TickMath.maxUsableTick(SPACING), 100_000e18,
-            type(uint128).max, type(uint128).max, makeAddr("background"), block.timestamp, ""
+            type(uint128).max, type(uint128).max, makeAddr("background"), vm.getBlockTimestamp(), ""
         );
 
         MockERC20(Currency.unwrap(c0)).mint(trader, 10_000_000e18);
@@ -108,7 +108,7 @@ contract PositionValueTest is BaseTest {
             PositionValue.feesEarned(poolManager, poolId, -1_200, 1_200, 5_000e18, fg0, fg1);
         assertGt(f0 + f1, 0, "the trades must have earned something for this to test anything");
 
-        BalanceDelta paid = positionManager.collect(tokenId, 0, 0, address(this), block.timestamp, "");
+        BalanceDelta paid = positionManager.collect(tokenId, 0, 0, address(this), vm.getBlockTimestamp(), "");
         assertEq(uint256(int256(paid.amount0())), f0, "token0 fees, to the wei");
         assertEq(uint256(int256(paid.amount1())), f1, "token1 fees, to the wei");
     }
@@ -120,7 +120,7 @@ contract PositionValueTest is BaseTest {
         _tradeBothWays(9, 400e18);
 
         (uint256 v0, uint256 v1) = _predict(-1_800, 600, 5_000e18, fg0, fg1);
-        BalanceDelta paid = positionManager.decreaseLiquidity(tokenId, 5_000e18, 0, 0, address(this), block.timestamp, "");
+        BalanceDelta paid = positionManager.decreaseLiquidity(tokenId, 5_000e18, 0, 0, address(this), vm.getBlockTimestamp(), "");
 
         assertEq(uint256(int256(paid.amount0())), v0, "token0, to the wei");
         assertEq(uint256(int256(paid.amount1())), v1, "token1, to the wei");
@@ -141,7 +141,7 @@ contract PositionValueTest is BaseTest {
         }
 
         (uint256 v0, uint256 v1) = _predict(lower, upper, 2_000e18, fg0, fg1);
-        BalanceDelta paid = positionManager.decreaseLiquidity(tokenId, 2_000e18, 0, 0, address(this), block.timestamp, "");
+        BalanceDelta paid = positionManager.decreaseLiquidity(tokenId, 2_000e18, 0, 0, address(this), vm.getBlockTimestamp(), "");
 
         assertEq(uint256(int256(paid.amount0())), v0, "token0, to the wei");
         assertEq(uint256(int256(paid.amount1())), v1, "token1, to the wei");
@@ -179,7 +179,7 @@ contract PositionValueTest is BaseTest {
         (uint160 sqrtPrice,,,) = poolManager.getSlot0(poolId);
         (a0, a1) = PositionValue.principal(sqrtPrice, lower, upper, liquidity);
 
-        BalanceDelta paid = positionManager.decreaseLiquidity(tokenId, liquidity, 0, 0, address(this), block.timestamp, "");
+        BalanceDelta paid = positionManager.decreaseLiquidity(tokenId, liquidity, 0, 0, address(this), vm.getBlockTimestamp(), "");
         assertEq(uint256(int256(paid.amount0())), a0, "token0, to the wei");
         assertEq(uint256(int256(paid.amount1())), a1, "token1, to the wei");
     }
@@ -189,7 +189,7 @@ contract PositionValueTest is BaseTest {
         returns (uint256 tokenId, uint256 fg0, uint256 fg1)
     {
         (tokenId,) = positionManager.mint(
-            key, lower, upper, liquidity, type(uint128).max, type(uint128).max, address(this), block.timestamp, ""
+            key, lower, upper, liquidity, type(uint128).max, type(uint128).max, address(this), vm.getBlockTimestamp(), ""
         );
         (fg0, fg1) = poolManager.getFeeGrowthInside(poolId, lower, upper);
     }
@@ -214,11 +214,11 @@ contract PositionValueTest is BaseTest {
 
     function _swap(bool zeroForOne, uint256 amountIn) internal {
         vm.prank(trader, trader);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", trader, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", trader, vm.getBlockTimestamp() + 1);
     }
 
     function _nextBlock() internal {
-        vm.roll(block.number + 1);
-        vm.warp(block.timestamp + 2);
+        vm.roll(vm.getBlockNumber() + 1);
+        vm.warp(vm.getBlockTimestamp() + 2);
     }
 }

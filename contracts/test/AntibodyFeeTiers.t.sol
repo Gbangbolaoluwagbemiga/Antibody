@@ -94,7 +94,7 @@ contract AntibodyFeeTiersTest is BaseTest {
 
         for (uint256 i = 0; i < 3; i++) {
             PoolKey memory key = _liquidPool(spacings[i]);
-            vm.roll(block.number + 1);
+            vm.roll(vm.getBlockNumber() + 1);
 
             _swap(key, attacker, true, 1e18);
             _swap(key, victim, true, 1e18);
@@ -124,7 +124,7 @@ contract AntibodyFeeTiersTest is BaseTest {
             type(uint128).max,
             type(uint128).max,
             address(this),
-            block.timestamp,
+            vm.getBlockTimestamp(),
             ""
         );
     }
@@ -140,7 +140,7 @@ contract AntibodyFeeTiersTest is BaseTest {
 
     function _swap(PoolKey memory key, address who, bool zeroForOne, uint256 amountIn) internal {
         vm.prank(who, who);
-        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, block.timestamp + 1);
+        swapRouter.swapExactTokensForTokens(amountIn, 0, zeroForOne, key, "", who, vm.getBlockTimestamp() + 1);
     }
 
     /// @dev What an unremarkable trader pays on an unremarkable trade in a fresh pool: the base fee.
