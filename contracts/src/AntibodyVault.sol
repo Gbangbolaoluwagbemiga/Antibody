@@ -469,7 +469,7 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     {
         uint256 supply = _burnFor(shares, owner);
         paid = abi.decode(
-            poolManager.unlock(abi.encode(Callback.Exit, abi.encode(ExitOrder(shares, supply, receiver, 0, minAssets, true)))),
+            poolManager.unlock(abi.encode(Callback.Exit, abi.encode(ExitOrder(shares, supply, receiver, 0, minAssets, true, false)))),
             (uint256)
         );
         emit Withdraw(_msgSender(), receiver, owner, paid, shares);
@@ -514,12 +514,63 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         nonReentrant
         returns (uint256 amount0, uint256 amount1)
     {
+        return _redeemInKind(shares, receiver, owner, false);
+    }
+
+    /// @notice As `redeemInKind`, paid as ERC-6909 claims that stay inside the PoolManager — the
+    ///         first half of moving to another vault without a token transfer.
+    function redeemInKindAsClaims(uint256 shares, address receiver, address owner)
+        external
+        nonReentrant
+        returns (uint256 amount0, uint256 amount1)
+    {
+        return _redeemInKind(shares, receiver, owner, true);
+    }
+
+    function _redeemInKind(uint256 shares, address receiver, address owner, bool asClaims)
+        private
+        returns (uint256 amount0, uint256 amount1)
+    {
         uint256 supply = _burnFor(shares, owner);
         (amount0, amount1) = abi.decode(
-            poolManager.unlock(abi.encode(Callback.Exit, abi.encode(ExitOrder(shares, supply, receiver, 0, 0, false)))),
+            poolManager.unlock(abi.encode(Callback.Exit, abi.encode(ExitOrder(shares, supply, receiver, 0, 0, false, asClaims)))),
             (uint256, uint256)
         );
         emit RedeemedInKind(owner, receiver, shares, amount0, amount1);
+    }
+
+    /// @notice Join with both tokens, as ERC-6909 claims the caller holds in the PoolManager — the
+    ///         second half of moving between vaults.
+    /// @dev Valued at the lower of spot and the price record, so an arrival can never be credited
+    ///      more than the vault itself would value what it brought: the holders already here cannot
+    ///      be diluted by whatever gap there is between the two. Priced before the claims arrive.
+    function depositInKind(uint256 amount0, uint256 amount1, address receiver)
+        external
+        nonReentrant
+        returns (uint256 shares)
+    {
+        _requireCalmPrice();
+        uint256 value = _conservativeValue(amount0, amount1);
+        uint256 max = maxDeposit(receiver);
+        if (value > max) revert ERC4626ExceededMaxDeposit(receiver, value, max);
+        shares = previewDeposit(value);
+
+        poolManager.transferFrom(msg.sender, address(this), currency0.toId(), amount0);
+        poolManager.transferFrom(msg.sender, address(this), currency1.toId(), amount1);
+        _mint(receiver, shares);
+
+        // Had the curator done nothing, these would be sitting idle in the benchmark too.
+        bookIdle0 += amount0;
+        bookIdle1 += amount1;
+        emit Deposit(msg.sender, receiver, value, shares);
+    }
+
+    function _conservativeValue(uint256 amount0, uint256 amount1) private view returns (uint256) {
+        uint160 sqrtRecord = TickMath.getSqrtPriceAtTick(priceRecordTick());
+        (uint160 sqrtSpot,,,) = poolManager.getSlot0(_pools[0].toId());
+        uint256 atRecord = _inAsset(amount0, amount1, sqrtRecord);
+        uint256 atSpot = _inAsset(amount0, amount1, sqrtSpot);
+        return atRecord < atSpot ? atRecord : atSpot;
     }
 
     /// @dev Checks, allowance, and the burn — before any external interaction.
@@ -550,7 +601,7 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         if (kind == Callback.PayIdle) {
             (address receiver, uint256 amount) = abi.decode(payload, (address, uint256));
             _sweepDonations();
-            _pay(_assetCurrency(), receiver, amount);
+            _pay(_assetCurrency(), receiver, amount, false);
             _keepTheRest();
             return "";
         }
@@ -587,6 +638,7 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         uint256 exact; // pay exactly this much of the asset, keeping any surplus; 0 pays everything
         uint256 minAssets;
         bool swapToAsset; // false pays both tokens, untouched
+        bool asClaims; // pay as ERC-6909 claims inside the PoolManager rather than as ERC-20
     }
 
     function _exit(bytes memory payload) private returns (bytes memory) {
@@ -594,8 +646,8 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         (uint256 out0, uint256 out1) = _slice(o.shares, o.supply);
 
         if (!o.swapToAsset) {
-            _pay(currency0, o.receiver, out0);
-            _pay(currency1, o.receiver, out1);
+            _pay(currency0, o.receiver, out0, o.asClaims);
+            _pay(currency1, o.receiver, out1, o.asClaims);
             _keepTheRest();
             return abi.encode(out0, out1);
         }
@@ -606,7 +658,7 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
             : out1 + _swapExactIn(_pools[0], true, out0, recordTick);
 
         if (paid < o.minAssets) revert InsufficientProceeds();
-        _pay(_assetCurrency(), o.receiver, o.exact == 0 ? paid : o.exact);
+        _pay(_assetCurrency(), o.receiver, o.exact == 0 ? paid : o.exact, false);
         _keepTheRest();
         return abi.encode(paid);
     }
@@ -651,9 +703,10 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     // Settlement
     // ─────────────────────────────────────────────────────────────────────────────
 
-    /// @dev Pay out of the PoolManager directly to `to`, from the vault's open deltas.
-    function _pay(Currency c, address to, uint256 amount) private {
-        c.take(poolManager, to, amount, false);
+    /// @dev Pay out of the PoolManager directly to `to`, from the vault's open deltas — as ERC-20,
+    ///      or as ERC-6909 claims that never leave the PoolManager.
+    function _pay(Currency c, address to, uint256 amount, bool asClaims) private {
+        c.take(poolManager, to, amount, asClaims);
     }
 
     /// @dev Close every open delta against the vault's claims: debts are paid by burning claims
