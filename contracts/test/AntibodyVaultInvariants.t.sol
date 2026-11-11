@@ -20,6 +20,7 @@ import {VaultHandler} from "./handlers/VaultHandler.sol";
 import {AntibodyHook} from "../src/AntibodyHook.sol";
 import {AntibodyVault} from "../src/AntibodyVault.sol";
 import {AntibodyBenchmark} from "../src/AntibodyBenchmark.sol";
+import {CuratorRegistry} from "../src/CuratorRegistry.sol";
 import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 
 /// @notice The vault's promises, asserted across histories the fuzzer invents.
@@ -72,6 +73,7 @@ contract AntibodyVaultInvariantsTest is BaseTest {
                 poolManager: poolManager,
                 hook: hook,
                 benchmark: new AntibodyBenchmark(poolManager),
+                registry: CuratorRegistry(address(0)),
                 assetIsToken0: false,
                 curator: curator,
                 twapWindow: 600,

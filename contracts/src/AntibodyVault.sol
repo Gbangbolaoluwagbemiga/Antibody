@@ -21,6 +21,7 @@ import {CurrencySettler} from "@openzeppelin/uniswap-hooks/src/utils/CurrencySet
 
 import {AntibodyHook} from "./AntibodyHook.sol";
 import {AntibodyBenchmark} from "./AntibodyBenchmark.sol";
+import {CuratorRegistry} from "./CuratorRegistry.sol";
 import {PositionValue} from "./libraries/PositionValue.sol";
 
 /// @title AntibodyVault
@@ -113,6 +114,7 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         IPoolManager poolManager;
         AntibodyHook hook;
         AntibodyBenchmark benchmark;
+        CuratorRegistry registry; // zero for a vault outside any registry: no capacity limit, no record
         bool assetIsToken0;
         address curator;
         uint32 twapWindow;
@@ -183,6 +185,7 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     IPoolManager public immutable poolManager;
     AntibodyHook public immutable hook;
     AntibodyBenchmark public immutable benchmark;
+    CuratorRegistry public immutable registry;
     address public immutable curator;
     uint16 public immutable performanceFeeBps;
     uint32 public immutable epochLength;
@@ -239,6 +242,7 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         poolManager = c.poolManager;
         hook = c.hook;
         benchmark = c.benchmark;
+        registry = c.registry;
         curator = c.curator;
         twapWindow = c.twapWindow;
         performanceFeeBps = c.performanceFeeBps;
@@ -322,6 +326,20 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     // Deposits
     // ─────────────────────────────────────────────────────────────────────────────
 
+    /// @notice How much more the vault will accept: its registry capacity, earned by its track
+    ///         record, less what it already holds.
+    function maxDeposit(address) public view override returns (uint256) {
+        if (address(registry) == address(0)) return type(uint256).max;
+        uint256 cap = registry.capacityOf(address(this));
+        uint256 held = totalAssets();
+        return held >= cap ? 0 : cap - held;
+    }
+
+    function maxMint(address receiver) public view override returns (uint256) {
+        uint256 assets = maxDeposit(receiver);
+        return assets == type(uint256).max ? type(uint256).max : convertToShares(assets);
+    }
+
     function deposit(uint256 assets, address receiver) public override nonReentrant returns (uint256) {
         return super.deposit(assets, receiver);
     }
@@ -390,6 +408,11 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
                 }
             }
             emit Crystallized(epochStart, nav, benchmarkNav, excess, feeAssets, feeShares);
+
+            // The track record, written by the vault from its own measurement, never by the curator.
+            if (address(registry) != address(0) && benchmarkNav > 0) {
+                registry.report((excess * 10_000) / int256(benchmarkNav));
+            }
         }
         _startEpoch();
     }
