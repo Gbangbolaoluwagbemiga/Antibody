@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.26;
+
+import {console} from "forge-std/console.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
+
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
+
+import {CurationBase} from "./curation/CurationBase.sol";
+import {AntibodyVault} from "../src/AntibodyVault.sol";
+
+/// @notice The market a curated vault needs in order to be worth demonstrating. Three roles, each
+///         run from its own account by `script/demo/keeper.sh`:
+///
+///         flow(seed)       — an ordinary trader: one swap of varied size in one of the three pools.
+///                            Mean-reverting around the opening price, so the market moves and
+///                            comes back rather than wandering off.
+///         arbitrage()      — keeps the 0.30% and 1% pools priced in line with the 0.05% pool. The
+///                            vault refuses to operate while any of its pools sits more than 1% from
+///                            the price record, so without this a quiet testnet freezes every vault.
+///         curate(vault)    — the vault's curator, putting idle capital to work in steps its guards
+///                            allow: a swap small enough to stay under the drift limit, then
+///                            liquidity in the vault's range.
+contract KeeperScript is CurationBase {
+    using StateLibrary for IPoolManager;
+
+    int24 internal constant WANDER = 400; // past this many ticks from the opening price, flow leans back
+    int24 internal constant CALM = 90; // the vault's own limit is 100; leave a margin
+    uint256 internal constant CHUNK = 5_000e6; // tUSDC per curator swap: ~30 ticks of impact
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Flow
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    function flow(uint256 seed) external {
+        _uniswap();
+        address weth = _read("weth");
+        address usdc = _read("usdc");
+
+        uint256 r = uint256(keccak256(abi.encode(seed, block.timestamp)));
+        uint256 roll = r % 10;
+        PoolKey memory key = _key(roll < 5 ? 0 : roll < 8 ? 1 : 2);
+
+        // Sizes from 0.05 to ~1.65 tWETH, skewed small, as real flow is. Kept well under the ~1% a
+        // 1,000-tWETH pool moves on a 5-tWETH trade, so ordinary flow alone never trips a vault's
+        // calm-price guard; a real price move still can, and should.
+        uint256 wethSize = (5e16 << ((r >> 8) % 6)) + ((r >> 16) % 5e16);
+        bool wethIsToken0 = Currency.unwrap(key.currency0) == weth;
+        int24 drift = _tick(key) - _anchor(wethIsToken0);
+        bool sellWeth = (r >> 32) % 2 == 0;
+        // Selling WETH lowers its price: tick falls when WETH is token0, rises when it is token1.
+        int24 wethPriceDrift = wethIsToken0 ? drift : -drift;
+        if (wethPriceDrift > WANDER) sellWeth = true;
+        if (wethPriceDrift < -WANDER) sellWeth = false;
+
+        uint160 p = _sqrtPrice(key);
+        uint256 amountIn = sellWeth ? wethSize : (wethIsToken0 ? _token0InToken1(wethSize, p) : _token1InToken0(wethSize, p));
+        bool zeroForOne = sellWeth == wethIsToken0;
+
+        vm.startBroadcast();
+        _topUp(weth, msg.sender, 100e18);
+        _topUp(usdc, msg.sender, 300_000e6);
+        _approveRouter(weth, msg.sender);
+        _approveRouter(usdc, msg.sender);
+        _swap(key, zeroForOne, amountIn, msg.sender);
+        vm.stopBroadcast();
+
+        console.log("flow: pool spacing", uint256(int256(key.tickSpacing)));
+        console.log(sellWeth ? "  sold tWETH" : "  bought tWETH", wethSize);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Arbitrage
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    function arbitrage() external {
+        _uniswap();
+        PoolKey memory source = _key(0);
+
+        vm.startBroadcast();
+        _topUp(_read("weth"), msg.sender, 1_000e18);
+        _topUp(_read("usdc"), msg.sender, 3_000_000e6);
+        _approveRouter(_read("weth"), msg.sender);
+        _approveRouter(_read("usdc"), msg.sender);
+
+        for (uint256 i = 1; i < 3; i++) {
+            PoolKey memory key = _key(i);
+            // Liquidity changes as the price crosses ranges, so close the gap in a few passes.
+            for (uint256 pass = 0; pass < 3; pass++) {
+                uint160 target = _sqrtPrice(source);
+                uint160 current = _sqrtPrice(key);
+                uint128 liquidity = poolManager.getLiquidity(key.toId());
+                int24 gap = _tick(key) - _tick(source);
+                if (gap < 3 && gap > -3) break;
+                if (current < target) {
+                    _swap(key, false, SqrtPriceMath.getAmount1Delta(current, target, liquidity, true), msg.sender);
+                } else {
+                    _swap(key, true, SqrtPriceMath.getAmount0Delta(target, current, liquidity, true), msg.sender);
+                }
+            }
+            console.log("arbitrage: spacing", uint256(int256(key.tickSpacing)));
+            console.logInt(int256(_tick(key) - _tick(source)));
+        }
+        vm.stopBroadcast();
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Curation
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    function curate(AntibodyVault vault) external {
+        _uniswap();
+        if (!_calm(vault)) {
+            console.log("curate: a pool is away from the price record; the vault would refuse. Waiting.");
+            return;
+        }
+
+        bool tight = keccak256(bytes(vault.symbol())) == keccak256("abTIGHT");
+        uint8 pool = tight ? 0 : 1;
+        int24 halfWidth = tight ? int24(600) : int24(3_000);
+        PoolKey memory key = _key(pool);
+
+        vm.startBroadcast();
+
+        // 1. Swap a chunk of idle tUSDC into tWETH while more than half the vault sits idle.
+        uint256 nav = vault.totalAssets();
+        uint256 idle = vault.idleAsset();
+        if (idle > nav / 2 + CHUNK / 10) {
+            uint256 want = idle - nav / 2;
+            uint256 piece = want < CHUNK ? want : CHUNK;
+            AntibodyVault.Action[] memory swap = new AntibodyVault.Action[](1);
+            // Swaps always run in pool 0, the deepest and the price source.
+            swap[0] = AntibodyVault.Action(AntibodyVault.Op.Swap, 0, 0, 0, 0, vault.assetIsToken0(), uint128(piece));
+            vault.rebalance(swap);
+            console.log("curate: swapped tUSDC", piece);
+        }
+
+        // 2. Put what the vault can afford into its range.
+        (int24 lower, int24 upper) = _range(vault, key, pool, halfWidth);
+        uint128 liquidity = _affordable(vault, key, lower, upper);
+        (uint128 held,,) = poolManager.getPositionInfo(key.toId(), address(vault), lower, upper, bytes32(0));
+        // Leftover dust is not worth a transaction: add only what grows the position by 1% or more.
+        if (liquidity > 0 && liquidity >= held / 100) {
+            AntibodyVault.Action[] memory add = new AntibodyVault.Action[](1);
+            add[0] = AntibodyVault.Action(AntibodyVault.Op.Add, pool, lower, upper, liquidity, false, 0);
+            vault.rebalance(add);
+            console.log("curate: added liquidity", uint256(liquidity));
+        }
+        vm.stopBroadcast();
+
+        console.log("  NAV      ", vault.totalAssets());
+        console.log("  benchmark", vault.benchmarkAssets());
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+
+    function _anchor(bool wethIsToken0) private pure returns (int24) {
+        return wethIsToken0 ? int24(-196_200) : int24(196_200);
+    }
+
+    /// @dev Value of `amount1` of token1 in token0 at `sqrtPriceX96`.
+    function _token1InToken0(uint256 amount1, uint160 p) private pure returns (uint256) {
+        return (amount1 << 96) / p * (1 << 96) / p;
+    }
+
+    function _calm(AntibodyVault vault) private view returns (bool) {
+        int24 record = vault.priceRecordTick();
+        for (uint256 i = 0; i < vault.poolCount(); i++) {
+            int24 gap = _tick(vault.poolAt(i)) - record;
+            if (gap > CALM || gap < -CALM) return false;
+        }
+        return true;
+    }
+
+    /// @dev The range the vault already holds in `pool`, or a fresh one centred on spot.
+    function _range(AntibodyVault vault, PoolKey memory key, uint8 pool, int24 halfWidth)
+        private
+        view
+        returns (int24 lower, int24 upper)
+    {
+        for (uint256 i = 0; i < vault.rangeCount(); i++) {
+            AntibodyVault.Range memory r = vault.rangeAt(i);
+            if (r.pool == pool) return (r.tickLower, r.tickUpper);
+        }
+        int24 s = key.tickSpacing;
+        int24 centre = (_tick(key) / s) * s;
+        return (centre - halfWidth, centre + halfWidth);
+    }
+
+    /// @dev 95% of what the vault's idle claims can fund in [lower, upper] at spot.
+    function _affordable(AntibodyVault vault, PoolKey memory key, int24 lower, int24 upper)
+        private
+        view
+        returns (uint128)
+    {
+        uint256 c0 = poolManager.balanceOf(address(vault), key.currency0.toId());
+        uint256 c1 = poolManager.balanceOf(address(vault), key.currency1.toId());
+        return LiquidityAmounts.getLiquidityForAmounts(
+            _sqrtPrice(key), TickMath.getSqrtPriceAtTick(lower), TickMath.getSqrtPriceAtTick(upper), c0 * 95 / 100, c1 * 95 / 100
+        );
+    }
+}
