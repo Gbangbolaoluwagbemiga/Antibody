@@ -799,3 +799,19 @@ a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-vis
   .feed-legs li { grid-template-columns: 1fr auto auto; }
   .feed-legs .step-what, .feed-legs .leg-amt { display: none; }
 }
+
+/* ── curated vaults ─────────────────────────────────────────────────────── */
+
+th.r, td.r { text-align: right; }
+.mono { font-family: var(--mono); }
+td.pos, .value.pos, .pos { color: var(--series-mean); }
+td.neg, .value.neg, .neg { color: var(--status-flagged); }
+.guard { display: grid; gap: 10px; margin: 14px 0 4px; }
+.guard-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) 92px; gap: 12px; align-items: center; font-size: 12.5px; }
+.guard-label { color: var(--text-secondary); font-weight: 600; }
+.guard-track { position: relative; height: 10px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.guard-limit { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: var(--series-threshold); }
+.guard-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0.75; transition: width 0.4s ease; }
+.guard-fill.is-over { background: var(--status-flagged); }
+.guard-gap { text-align: right; }
+.ws .toggle { align-self: flex-start; }

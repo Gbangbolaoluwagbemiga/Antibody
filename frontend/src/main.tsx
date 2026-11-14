@@ -10,6 +10,8 @@ import { TryIt } from "./pages/TryIt";
 import { Attack } from "./pages/Attack";
 import { How } from "./pages/How";
 import { Verify } from "./pages/Verify";
+import { Vaults } from "./pages/Vaults";
+import { VaultDetail } from "./pages/VaultDetail";
 import "./styles.css";
 
 // Hash routing: the demo has to survive being opened from a static host, a file:// path, or a
@@ -24,6 +26,8 @@ const router = createHashRouter([
       { path: "try", element: <TryIt /> },
       { path: "attack", element: <Attack /> },
       { path: "how", element: <How /> },
+      { path: "vaults", element: <Vaults /> },
+      { path: "vaults/:address", element: <VaultDetail /> },
       { path: "verify", element: <Verify /> },
     ],
   },

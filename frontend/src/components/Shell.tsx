@@ -24,6 +24,7 @@ const PAGES = [
   { to: "/", label: "Overview", hint: "two pools, one hook", end: true },
   { to: "/try", label: "Try it", hint: "price and swap, live" },
   { to: "/attack", label: "The attack", hint: "fire one yourself" },
+  { to: "/vaults", label: "Curated vaults", hint: "curators vs. doing nothing" },
   { to: "/how", label: "How it works", hint: "mechanism and cost" },
   { to: "/verify", label: "Verify", hint: "addresses and limits" },
 ];

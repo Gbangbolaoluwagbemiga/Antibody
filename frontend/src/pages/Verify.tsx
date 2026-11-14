@@ -2,6 +2,7 @@ import seed from "../data/history.json";
 import type { History } from "../lib/types";
 import { Reveal } from "../components/motion";
 import { unichainSepolia } from "../lib/chain";
+import { CURATION } from "../lib/curation";
 
 const H = seed as unknown as History;
 const EX = unichainSepolia.blockExplorers.default.url;
@@ -13,6 +14,13 @@ const ADDRESSES: Array<[string, string]> = [
   ["Demo token 0 (ABDA)", "0x2975200DA18f21bF8ecE746Bed6281e4B373D548"],
   ["Demo token 1 (ABDB)", "0x5906F35B86A6AC0281A5655933eE37253aA42ef4"],
   ["v4 PoolManager", "0x00B036B58a818B1BC34d502D3fE730Db729e62AC"],
+  ["UHI11 · AntibodyHook (curation)", CURATION.hook],
+  ["UHI11 · AntibodyVaultFactory", CURATION.factory],
+  ["UHI11 · CuratorRegistry", CURATION.registry],
+  ["UHI11 · AntibodyBenchmark", CURATION.benchmark],
+  ["UHI11 · StrategyMigrator", CURATION.migrator],
+  ["UHI11 · tUSDC (6 decimals)", CURATION.usdc],
+  ["UHI11 · tWETH (18 decimals)", CURATION.weth],
 ];
 
 const LIMITS = [
