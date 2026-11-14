@@ -131,6 +131,10 @@ A real sandwich, all three legs in **block 59892284** on Unichain Sepolia:
 
 The victim pays nothing extra. The mechanism prices the attacker, not the person being attacked.
 
+*(Recorded on the UHI10 hook. Under the UHI11 rule, the front-run's SizeAnomaly charge applies only if
+the attacker had traded the pool within the previous 8 blocks. The exit is caught by SandwichExit
+either way. See [the backtest](research/backtest/README.md) for why the rule changed.)*
+
 ### What it cost
 
 Decoded from the PoolManager's own `Swap` events, holding every variable fixed except the fee:
@@ -192,7 +196,7 @@ consistent flow arrives.
 |---|---|---|---|
 | `SandwichExit` | same trader, same block, opposite direction — **and a third party traded in between** | structural | maximum |
 | `BlockReversal` | pool reversed direction in-block under a *different* address — **and a third party traded the same way in between** | **the shape 25 of 25 real mainnet sandwiches actually used** | three quarters |
-| `SizeAnomaly` | size-to-liquidity outside the pool's own `μ + kδ` band | graduated by distance past the band | proportional + recency surcharge |
+| `SizeAnomaly` | size-to-liquidity outside the pool's own `μ + kδ` band, **from a trader who also traded the pool within 8 blocks** | graduated by distance past the band | proportional + recency surcharge |
 | `CrossPoolMemory` | a confirmed sandwich exit in *any* pool this hook serves, still within the decay window | carried, not local | 0.50% per exit, decaying to zero |
 
 Structural signals need no history and work from a pool's first block. The statistical signal is
@@ -473,8 +477,12 @@ and round trips.
 - The statistical detector can be **desensitised** by an attacker who repeatedly trades large sizes,
   dragging the band wider. It does not defeat sandwich detection — the structural signals consult no
   baseline.
-- **`SizeAnomaly` does not distinguish attacker from victim.** A sandwich victim making an unusually
-  large trade pays the anomaly fee too. Only the structural detectors tell the two apart.
+- **`SizeAnomaly` charges only traders in a burst.** On a day of real mainnet flow, the original rule
+  taxed the trades that carried 47% of all volume. Gated on repetition it taxed 9.6%. The cost is
+  deliberate: a whale on a fresh address pays the base fee.
+- **`SizeAnomaly` does not distinguish attacker from victim.** A victim in a burst of their own,
+  making an unusually large trade, pays the anomaly fee too. Only the structural detectors tell the
+  two apart.
 - **Cross-pool memory is keyed on `tx.origin`**, so a determined attacker rotates addresses. It
   raises the cost of sandwiching across pools; it does not eliminate it.
 - Identity is `tx.origin`, a heuristic grouping key and never an authorization check. Account-
