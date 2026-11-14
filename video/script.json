@@ -1,0 +1,97 @@
+{
+  "voice": "Samantha",
+  "rate": 178,
+  "lines": [
+    {
+      "id": "01-intro",
+      "scene": "Landing page, full screen.",
+      "text": "Hi, my name is Oluwagbemiga, and this is my project submission for the uniswap hookathon. It is called Antibody.",
+      "say": "Hi, my name is Oh-loo-wah-gbeh-mee-gah, and this is my project submission for the Uniswap hookathon. It is called Antibody."
+    },
+    {
+      "id": "02-problem",
+      "scene": "Landing page, scrolling slowly.",
+      "text": "Here is the problem. When you hand your liquidity to an active manager on Uniswap, you have no honest way to know whether they helped."
+    },
+    {
+      "id": "03-problem",
+      "scene": "Landing page, scrolling on.",
+      "text": "If ETH goes up, the vault goes up, and the manager is paid for a market they did not move. And if the vault prices itself at spot, a single swap can push that price, so someone can deposit cheap, withdraw dear, or inflate the manager's fee."
+    },
+    {
+      "id": "04-answer",
+      "scene": "Click Curated vaults. The vaults page opens.",
+      "text": "Antibody fixes this. Every vault is measured against a passive benchmark: its own positions, frozen at the start of each period. The curator is paid only for beating it."
+    },
+    {
+      "id": "05-leaderboard",
+      "scene": "Cursor moves along the leaderboard rows.",
+      "text": "These are two live vaults on Unichain Sepolia, run by two different curators. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin."
+    },
+    {
+      "id": "06-protections",
+      "scene": "Scroll to What protects a depositor.",
+      "text": "Nothing is valued at spot. Shares, the benchmark and the fee all use a time-weighted price that the Antibody hook records every block. And the same hook makes a sandwich attack on these pools lose money."
+    },
+    {
+      "id": "07-open-vault",
+      "scene": "Scroll up, click the Tight vault.",
+      "text": "Let's use it. This is the Tight vault: its value, its benchmark, the curator's edge so far, the share price and its capacity, all read live from the chain."
+    },
+    {
+      "id": "08-connect",
+      "scene": "Click Connect wallet, then Get 50,000 tUSDC, and confirm in the wallet.",
+      "text": "I connect a fresh wallet, and mint some test USDC."
+    },
+    {
+      "id": "09-deposit",
+      "scene": "Type 1000, approve, then deposit. Both confirm.",
+      "text": "Now I deposit one thousand. My shares are priced at the record, never at spot, so nobody can move the price just before I join."
+    },
+    {
+      "id": "10-positions-guard",
+      "scene": "Scroll to Where the money is, then The price guard.",
+      "text": "Here is where the money sits: a concentrated range in the zero point zero five percent pool. And this is the price guard. If any pool moves more than one percent from the record, the vault refuses every deposit, exit and rebalance until the record catches up."
+    },
+    {
+      "id": "11-exit",
+      "scene": "Back to Your position. Exit tab, 25%, Exit to tUSDC. Confirms.",
+      "text": "To leave, the app simulates both exits as me. I take a quarter out as USDC. The exit carries a floor half a percent below the simulation, so a front-run makes it revert instead of filling worse."
+    },
+    {
+      "id": "12-in-kind",
+      "scene": "25%, Exit in kind. Confirms.",
+      "text": "Or I can exit in kind: my slice of both tokens, with no swap at all, so there is nothing to sandwich."
+    },
+    {
+      "id": "13-move",
+      "scene": "Move curator tab. Approve the migrator, then Move to the Wide vault. Both confirm.",
+      "text": "Now say I trust the other curator more. The migrator moves my whole position to the Wide vault in one transaction, as Pool Manager claims. No tokens leave the Pool Manager, and no price moves."
+    },
+    {
+      "id": "14-arrived",
+      "scene": "Back to All vaults, open the Wide vault. The balance shows the position.",
+      "text": "And here it is, in the Wide vault, worth what it was when it left."
+    },
+    {
+      "id": "15-verify",
+      "scene": "Click Verify. Scroll through the addresses.",
+      "text": "Every contract is listed here, and a script in the repository checks each deployed one against its source."
+    },
+    {
+      "id": "16-backtest",
+      "scene": "Verify page, scrolling to the limitations.",
+      "text": "I also replayed a full day of real mainnet USDC and WETH swaps through these contracts. It found three bugs, all now fixed, and it changed how the hook prices large trades, so ordinary whales are no longer taxed."
+    },
+    {
+      "id": "17-close",
+      "scene": "Closing card.",
+      "text": "Antibody pays curators for skill, not for the market. Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake the score. Thank you for watching."
+    }
+  ],
+  "closingCard": {
+    "problem": "Active liquidity managers get paid for the market, not for their skill, and spot prices can be pushed.",
+    "tagline": "Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake the score.",
+    "thanks": "Thank you for watching."
+  }
+}
