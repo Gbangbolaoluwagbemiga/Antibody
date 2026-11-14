@@ -1,19 +1,56 @@
 # Antibody
 
-**Pools that work out their own MEV threshold — and pass it on to the next pool.**
+**Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake
+the score.**
 
-A Uniswap v4 hook. Nothing is configured: each pool derives its detection boundary from its own
-trading history, a new pool opens already protected by inheriting an established sibling's, and a
-confirmed sandwicher is priced in every pool the hook serves.
+## The problem
 
-It also ships **[MEVBench](contracts/test/bench/MEVBench.sol)** — a harness that measures *any* v4
-hook's precision and recall against real Ethereum blocks. MEV hooks report "it caught N attacks" and
-almost never report how often they fire on ordinary trading. Running Antibody through it found the
-detector I had shipped six times was wrong more than three times out of four. That is on this page, with
-the fix.
+An LP who hands capital to an active manager on Uniswap has no honest way to know whether the
+manager helped. A vault's value rose because ETH rose, or fell because ETH fell; neither says
+anything about skill. So managers are paid on value or on fees, which rewards a rising market and
+volume, not judgement. Worse, if the vault values itself at the pool's spot price, anyone who can
+move that price for one transaction can deposit cheap, withdraw dear, or inflate the manager's fee.
 
-UHI10 Hookathon · Project `HK-UHI10-1010` · Theme: Sustainable Liquidity & MEV Protection
-Deployed and **source-verified** on **Unichain Sepolia** · 83 passing tests.
+## What Antibody does
+
+**Every vault measures its curator against a passive benchmark: the vault's own positions, frozen at
+the start of the period.** A curator who never touches the book matches it to the wei and earns
+nothing. One who moves liquidity well beats it, and is paid a share of the difference above a
+high-water mark. Each period's result goes into a registry that sets how much capital the vault may
+take, from 0.25× to 10× its base. Good records grow and bad ones shrink, with no vote and no
+admin.
+
+**Nothing is valued at spot.** Vault shares, the benchmark and the fee are valued at a truncated
+time-weighted price that the Antibody hook writes once per block, before any swap. The vault refuses
+to deposit, pay out or rebalance while any of its pools sits more than 1% from that record. A
+curator cannot lose more than 0.5% of the vault in one rebalance, so they cannot sandwich their own
+vault.
+
+**The pools are protected by the same hook.** Antibody detects sandwich patterns on chain and prices
+the exit leg at up to 5%, paid to LPs. A sandwich on a vault's own exit loses money: in the
+repository's test, the leaver gave up 0.54% and the attacker lost fourteen times that.
+
+**Switching curators costs nothing to trade.** The migrator moves a holder's slice from one vault to
+another as PoolManager claims, in one transaction, with no swap.
+
+## Proof
+
+- **Live on Unichain Sepolia.** A hook, three fee-tier pools, a factory, a registry and two vaults
+  with different curators, kept trading by bots in `contracts/script/demo/keeper.sh`.
+  `scripts/check-bytecode.sh` shows every deployed contract matches this repository byte for byte.
+- **Tested on the deployed contracts.** `AntibodyLiveE2E` forks the chain and drives them through
+  deposits, exits, migration, an exit sandwich, a curator dump and a full period settling. 9 of 9 pass.
+- **Replayed against a day of real mainnet flow.** 8,262 USDC/WETH swaps, every one with its true
+  sender, through real Antibody pools and four $1M vaults. Reported in dollars, losses included:
+  [research/backtest](research/backtest/README.md). The replay found two vault defects and one hook
+  precision problem, and all three are fixed.
+- **175 tests**, including invariant campaigns on the vault and valuations proven to the wei against
+  closing real positions.
+
+What is new for UHI11, and what is not, is set out in [SUBMISSION.md](SUBMISSION.md).
+
+UHI11 Hookathon · Project `HK-UHI11-1158` · Theme: Active Management & Curation
+Continues UHI10 project `HK-UHI10-1010`; the sections below describe the hook underneath.
 
 ---
 
