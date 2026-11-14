@@ -1,0 +1,93 @@
+{
+  "voice": "Samantha",
+  "rate": 182,
+  "maxSeconds": 90,
+  "segments": [
+    {
+      "id": "p01",
+      "card": "cover",
+      "text": "Liquidity managers on Uniswap get paid when ETH goes up. That rewards the market, not skill."
+    },
+    {
+      "id": "p02",
+      "card": "problem",
+      "text": "And when a vault prices itself at spot, one swap can push its share price, and every exit can be sandwiched."
+    },
+    {
+      "id": "p03",
+      "footage": [
+        "04-answer",
+        "05-leaderboard"
+      ],
+      "text": "Antibody fixes this. Every vault is measured against a passive benchmark: its own positions, frozen at the start of each period. Curators are paid only for beating it.",
+      "crop": [
+        330,
+        40,
+        1440,
+        810
+      ]
+    },
+    {
+      "id": "p04",
+      "card": "price",
+      "text": "Everything is valued at a price record our hook writes every block, never at spot. If a pool drifts one percent, the vault refuses to trade."
+    },
+    {
+      "id": "p05",
+      "footage": [
+        "09-deposit"
+      ],
+      "text": "Here it is, live on Unichain. A fresh wallet deposits, priced at the record.",
+      "crop": [
+        460,
+        135,
+        1440,
+        810
+      ]
+    },
+    {
+      "id": "p06",
+      "footage": [
+        "12-in-kind",
+        "13-move"
+      ],
+      "text": "Exit in kind with no swap at all, or move to another curator in one transaction.",
+      "crop": [
+        460,
+        135,
+        1440,
+        810
+      ]
+    },
+    {
+      "id": "p07",
+      "card": "capital",
+      "text": "Each period's result becomes a score that decides how much capital a curator may manage."
+    },
+    {
+      "id": "p08",
+      "card": "sandwich",
+      "text": "The same hook makes sandwiches lose money. On a vault exit, the attacker lost fourteen times what the leaver did."
+    },
+    {
+      "id": "p09",
+      "card": "changed",
+      "text": "We replayed a real mainnet day through it. It found three bugs, all fixed, and stopped the hook taxing ordinary whales."
+    },
+    {
+      "id": "p10",
+      "card": "verified",
+      "text": "It's live on Unichain Sepolia, and tested end to end."
+    },
+    {
+      "id": "p11",
+      "card": "closing",
+      "text": "Antibody. Paid for skill, not for the market."
+    }
+  ],
+  "closing": {
+    "line": "Paid for skill, not for the market.",
+    "sub": "Curated liquidity on Uniswap v4 · live on Unichain Sepolia",
+    "link": "github.com/Gbangbolaoluwagbemiga/Antibody"
+  }
+}
