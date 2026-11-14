@@ -37,7 +37,8 @@ Tests: 175 passing (`forge test`), plus two opt-in suites:
 | CuratorRegistry | `0xCBDd045a93C9c7C750Fe11FC8A9A05516560B473` |
 | AntibodyBenchmark | `0x3015C420C609bff818542dAE7E1A280C30BeF72f` |
 | StrategyMigrator | `0x4814F024C5ec60D6dbd3187C2798Eac66bFD04fA` |
-| Vaults | listed by the registry; see `contracts/deployments/curation-1301.json` |
+| Vault "Tight" (0.05%, curator `0x3Be7…8E41`) | `0xB11BDBB8028Ca02855198ed39B80889f6F5d76ad` |
+| Vault "Wide" (0.30%, curator `0xc2Fa…5b35`) | `0x230eDbF3Fece24a18759b6A3D568eA5aDdEFDecE` |
 
 `scripts/check-bytecode.sh` compares every one of these, vaults included, against what this
 repository compiles to, with immutables masked.
