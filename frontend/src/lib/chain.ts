@@ -1,4 +1,4 @@
-import { createPublicClient, http, parseAbiItem, defineChain } from "viem";
+import { createPublicClient, fallback, http, parseAbiItem, defineChain } from "viem";
 import type { Point } from "./types";
 
 /** Unichain Sepolia — Uniswap's own testnet, and the hookathon's dedicated prize track. */
@@ -8,10 +8,36 @@ export const unichainSepolia = defineChain({
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   rpcUrls: { default: { http: ["https://sepolia.unichain.org"] } },
   blockExplorers: { default: { name: "Uniscan", url: "https://sepolia.uniscan.xyz" } },
+  // One-second blocks. Without this viem polls for receipts every 4s, so every confirmation on
+  // the site appeared up to 3 seconds after it had landed.
+  blockTime: 1_000,
+  contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } },
   testnet: true,
 });
 
-export const client = createPublicClient({ chain: unichainSepolia, transport: http() });
+/**
+ * Public endpoints, tried in order. The official RPC rate-limits by IP, and a judge on a shared
+ * office or conference network can hit that limit through no fault of their own. When one answers
+ * 429 or times out, the next one serves the same read.
+ */
+export const RPC_URLS = [
+  "https://sepolia.unichain.org",
+  "https://unichain-sepolia-rpc.publicnode.com",
+  "https://unichain-sepolia.drpc.org",
+];
+export const transport = () => fallback(RPC_URLS.map((u) => http(u, { retryCount: 1 })));
+
+/**
+ * Reads made in the same tick go out as one Multicall3 call. A vault page reads about 25 values per
+ * vault; one request instead of 25 is the difference between a page that fills in at once and one
+ * that trips a public RPC's rate limit.
+ */
+export const client = createPublicClient({
+  chain: unichainSepolia,
+  transport: transport(),
+  batch: { multicall: true },
+  pollingInterval: 1_000,
+});
 
 const BASELINE_UPDATED = parseAbiItem(
   "event BaselineUpdated(bytes32 indexed poolId, uint64 ewmaSizeRatio, uint64 ewmaDeviation, uint64 ewmaImpact, uint256 thresholdScore, uint32 sampleCount)"

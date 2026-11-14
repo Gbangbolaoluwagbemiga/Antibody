@@ -8,6 +8,7 @@ import {
   CURATION, MAX_TWAP_DEVIATION, TIERS, USDC_DECIMALS, excessBps, listVaults, readVault, usd, wethPrice, type VaultView,
 } from "../lib/curation";
 import { MIGRATOR_ABI, TOKEN_ABI, VAULT_ABI } from "../lib/curationAbi";
+import { withHeadroom } from "../lib/gas";
 
 const EX = unichainSepolia.blockExplorers.default.url;
 const SHARE_DECIMALS = 12; // the asset's 6 plus the vault's 6 virtual-share decimals
@@ -155,13 +156,15 @@ export function VaultDetail() {
 
 function useTx(onDone: () => void) {
   const { writeContractAsync } = useWriteContract();
+  const { address: account } = useAccount();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; tx?: string } | null>(null);
   const send = async (label: string, req: Parameters<typeof writeContractAsync>[0]) => {
     setBusy(label);
     setMsg(null);
     try {
-      const hash = await writeContractAsync(req);
+      const gas = account ? await withHeadroom(account, req as never) : undefined;
+      const hash = await writeContractAsync({ ...req, gas } as typeof req);
       const r = await client.waitForTransactionReceipt({ hash });
       setMsg({ ok: r.status === "success", text: r.status === "success" ? `${label}: confirmed` : `${label}: reverted`, tx: hash });
       onDone();
@@ -370,9 +373,12 @@ function Move({ v, others, me, shares, tx }: { v: VaultView; others: VaultView[]
   const [quote, setQuote] = useState<{ shares?: bigint; error?: string } | null>(null);
   const target = to ?? others[0]?.address ?? null;
 
+  // Re-read on every vault refresh, not only once after a receipt: the RPC that answers the read can
+  // be a block behind the one that confirmed the approval, and a single read then leaves the button
+  // asking for an approval that has already landed.
   useEffect(() => {
-    client.readContract({ address: v.address, abi: VAULT_ABI, functionName: "allowance", args: [me, CURATION.migrator] }).then(setAllowance);
-  }, [me, v.address, tx.msg]);
+    client.readContract({ address: v.address, abi: VAULT_ABI, functionName: "allowance", args: [me, CURATION.migrator] }).then(setAllowance).catch(() => {});
+  }, [me, v, tx.msg]);
 
   useEffect(() => {
     if (!target || shares === 0n || allowance < shares) return setQuote(null);

@@ -18,6 +18,43 @@ export function Overview() {
 
   return (
     <>
+      <section className="panel is-hero">
+        <h2>Paid for skill, not for the market</h2>
+        <p className="sub">
+          Handing liquidity to an active manager on Uniswap fails in three quiet ways. Antibody closes
+          each one on chain, with no admin and nothing to configure.
+        </p>
+        <dl className="limits">
+          <div>
+            <dt>The manager is paid for the market.</dt>
+            <dd>
+              A vault rises because ETH rose, and that says nothing about skill. Every Antibody vault is
+              measured against a passive benchmark, its own positions frozen at the start of each period,
+              and the curator is paid only for the difference.
+            </dd>
+          </div>
+          <div>
+            <dt>A spot price can be pushed for one transaction.</dt>
+            <dd>
+              Shares, the benchmark and the fee are valued at a time-weighted price the hook records every
+              block. While any pool sits more than 1% from it, the vault refuses to deposit, pay out or
+              rebalance.
+            </dd>
+          </div>
+          <div>
+            <dt>Exits and rebalances get sandwiched.</dt>
+            <dd>
+              The pools are guarded by the Antibody hook, which recognises a sandwich's exit and charges it
+              up to 5%. A sandwich on a vault exit costs the attacker far more than the leaver.
+            </dd>
+          </div>
+        </dl>
+        <p className="footnote">
+          <Link to="/vaults">See the live vaults and their curators →</Link> Below: the hook that guards
+          their pools.
+        </p>
+      </section>
+
       <div className="tiles">
         <div className="tile">
           <div className="label">Pool A boundary</div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion, useSpring, useTransform } from "framer-motion";
 import { quoteSwap, type Quote } from "../lib/chain";
 
@@ -40,11 +40,14 @@ function Ticker({ value, decimals = 2, suffix = "" }: { value: number; decimals?
 type Props = { hook: `0x${string}`; poolId: `0x${string}`; baseFee: number; maxTotalFee: number };
 
 export function QuoteProbe({ hook, poolId, baseFee, maxTotalFee }: Props) {
-  // Deep-linkable: ?size=2 opens straight into the flagged state, which is what the walkthrough
+  // The page shows two probes at once, so ids must be per-instance or the labels point at the wrong one.
+  const sizeId = useId();
+  const verdictId = useId();
+  // Deep-linkable: ?size=5 opens straight into the flagged state, which is what the walkthrough
   // needs. Falls back to a size comfortably inside the band.
   const [amount, setAmount] = useState(() => {
     const q = Number(new URLSearchParams(window.location.search).get("size"));
-    return Number.isFinite(q) && q >= 0.01 && q <= 3 ? q : 0.1;
+    return Number.isFinite(q) && q >= 0.01 && q <= 6 ? q : 0.1;
   });
   const [quote, setQuote] = useState<Quote | null>(null);
   const [state, setState] = useState<"idle" | "querying" | "error">("idle");
@@ -90,26 +93,26 @@ export function QuoteProbe({ hook, poolId, baseFee, maxTotalFee }: Props) {
   return (
     <div className="probe">
       <div className="probe-control">
-        <label htmlFor="probe-size">
+        <label htmlFor={sizeId}>
           Trade size
           <span className="probe-size">
             <Ticker value={amount} decimals={3} /> token0
           </span>
         </label>
         <input
-          id="probe-size"
+          id={sizeId}
           type="range"
           min={0.01}
-          max={3}
+          max={6}
           step={0.01}
           value={amount}
           onChange={(e) => setAmount(Number(e.target.value))}
-          aria-describedby="probe-verdict"
+          aria-describedby={verdictId}
         />
         <div className="probe-scale">
           <span>0.01</span>
           <span className="probe-hint">drag to price a swap against the live pool</span>
-          <span>3.00</span>
+          <span>6.00</span>
         </div>
       </div>
 
@@ -141,7 +144,7 @@ export function QuoteProbe({ hook, poolId, baseFee, maxTotalFee }: Props) {
       </div>
 
       <motion.div
-        id="probe-verdict"
+        id={verdictId}
         className={`probe-verdict ${flagged ? "is-flagged" : ""}`}
         animate={{ borderColor: flagged ? "var(--status-flagged)" : "var(--border)" }}
         aria-live="polite"

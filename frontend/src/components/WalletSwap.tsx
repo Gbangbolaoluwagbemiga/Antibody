@@ -12,6 +12,7 @@ import {
 } from "wagmi";
 import { ERC20_ABI, ROUTER_ABI, ROUTER, DYNAMIC_FEE_FLAG } from "../lib/abi";
 import { quoteSwap, unichainSepolia } from "../lib/chain";
+import { withHeadroom } from "../lib/gas";
 
 /**
  * Swap against the live pool with your own wallet, and pay whatever fee the hook decides you owe.
@@ -99,8 +100,15 @@ export function WalletSwap({ hook, token0, token1, pools }: Props) {
       return 0n;
     }
   })();
-  const needsApproval = (allowance ?? 0n) < parsed;
-  const needsTokens = (balance ?? 0n) < parsed;
+  // Offer no step until both reads have landed. Treating "not read yet" as zero flashed
+  // "Get test tokens" at a wallet that already held them, and a click in that gap mints for nothing.
+  const loaded = balance !== undefined && allowance !== undefined;
+  const needsApproval = loaded && allowance < parsed;
+  const needsTokens = loaded && balance < parsed;
+
+  /** Every send carries 30% gas headroom; see lib/gas.ts for why a bare estimate is not enough. */
+  const write = async (req: Parameters<typeof writeContractAsync>[0]) =>
+    writeContractAsync({ ...req, gas: await withHeadroom(address!, req as never) } as typeof req);
 
   async function run(kind: "mint" | "approve" | "swap", fn: () => Promise<`0x${string}`>) {
     setError(null);
@@ -248,7 +256,7 @@ export function WalletSwap({ hook, token0, token1, pools }: Props) {
                 disabled={pending !== null}
                 onClick={() =>
                   run("mint", () =>
-                    writeContractAsync({
+                    write({
                       address: token0,
                       abi: ERC20_ABI,
                       functionName: "mint",
@@ -268,7 +276,7 @@ export function WalletSwap({ hook, token0, token1, pools }: Props) {
                 disabled={pending !== null}
                 onClick={() =>
                   run("approve", () =>
-                    writeContractAsync({
+                    write({
                       address: token0,
                       abi: ERC20_ABI,
                       functionName: "approve",
@@ -287,10 +295,10 @@ export function WalletSwap({ hook, token0, token1, pools }: Props) {
 
             <button
               className="btn btn-primary"
-              disabled={pending !== null || needsTokens || needsApproval || parsed === 0n}
+              disabled={pending !== null || !loaded || needsTokens || needsApproval || parsed === 0n}
               onClick={() =>
                 run("swap", () =>
-                  writeContractAsync({
+                  write({
                     address: ROUTER,
                     abi: ROUTER_ABI,
                     functionName: "swapExactTokensForTokens",

@@ -52,3 +52,10 @@ PROJECT-UPDATE.md
 
 # The keeper bots broadcast every few seconds; their logs are noise, not deployment records.
 contracts/broadcast/12_Keeper.s.sol/
+
+# demo video: rebuilt by video/make.sh
+video/build/
+video/out/
+# Playwright
+frontend/test-results/
+frontend/playwright-report/

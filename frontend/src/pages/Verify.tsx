@@ -89,6 +89,44 @@ export function Verify() {
 
       <Reveal>
         <section className="panel">
+          <h2>A day of real mainnet flow, replayed</h2>
+          <p className="sub">
+            Every swap the Uniswap v3 USDC/WETH 0.05% and 0.30% pools saw over one day (8,262 swaps from
+            2,618 senders), replayed through real Antibody pools and four $1M curated vaults, each swap
+            as its true sender. It found three things, all fixed, each with a regression test.
+          </p>
+          <dl className="limits">
+            <div>
+              <dt>The size detector taxed ordinary volume.</dt>
+              <dd>
+                As shipped in UHI10, SizeAnomaly charged the large swaps carrying 47% of the day's volume,
+                mostly aggregator flow, up to 5% each. It now charges only a trader who traded the same pool
+                within 8 blocks: 9.6% of volume. A sandwich across fresh addresses is still caught by
+                BlockReversal, which uses no identity.
+              </dd>
+            </div>
+            <div>
+              <dt>The benchmark's fees could jump arbitrarily.</dt>
+              <dd>
+                When a curator emptied a range the benchmark still held, v4 could clear its ticks, and a
+                re-initialised tick restarts its fee counter. The replay produced a benchmark of 3.8 × 10⁵⁶.
+                Such a range now keeps one unit of liquidity until the period ends.
+              </dd>
+            </div>
+            <div>
+              <dt>An active curator would hit the range limit.</dt>
+              <dd>Emptied ranges stayed listed, so the eighth re-centre reverted. They are now forgotten.</dd>
+            </div>
+          </dl>
+          <p className="footnote">
+            Results, losses included, are in <code>research/backtest/README.md</code>. On that falling day an
+            active ±2% strategy lost about $15k to simply holding, and the report says so.
+          </p>
+        </section>
+      </Reveal>
+
+      <Reveal>
+        <section className="panel">
           <h2>What running it on a real chain caught</h2>
           <p className="sub">
             Four defects the test suite had not. The most important: an earlier build classified{" "}

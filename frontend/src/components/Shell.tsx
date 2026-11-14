@@ -85,9 +85,9 @@ export function Shell() {
         transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
       >
         <p className="tagline">
-          A Uniswap v4 hook where pools work out their own MEV threshold — and pass it on to the
-          next pool. Nothing is configured. Measured against real mainnet attacks, for precision as
-          well as recall, which is how the detector below got fixed.
+          Curated liquidity on Uniswap v4 where the curator is paid only for beating doing nothing,
+          and nobody can fake the score. The pools are guarded by Antibody, a hook that learns its own
+          MEV threshold from each pool's flow.
         </p>
         <Outlet />
       </motion.main>

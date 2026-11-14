@@ -1,6 +1,6 @@
-import { createConfig, http } from "wagmi";
+import { createConfig } from "wagmi";
 import { injected } from "wagmi/connectors";
-import { unichainSepolia } from "./chain";
+import { transport, unichainSepolia } from "./chain";
 
 /**
  * Injected-only on purpose.
@@ -13,7 +13,8 @@ import { unichainSepolia } from "./chain";
 export const wagmiConfig = createConfig({
   chains: [unichainSepolia],
   connectors: [injected()],
-  transports: { [unichainSepolia.id]: http() },
+  transports: { [unichainSepolia.id]: transport() },
+  pollingInterval: 1_000, // see blockTime in chain.ts
 });
 
 declare module "wagmi" {

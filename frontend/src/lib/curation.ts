@@ -1,6 +1,6 @@
 import { encodeAbiParameters, keccak256, type Address, type Hex } from "viem";
 import { client } from "./chain";
-import deployment from "../data/curation.json";
+import deployment from "../data/curation.json" with { type: "json" };
 import { REGISTRY_ABI, VAULT_ABI } from "./curationAbi";
 
 /**
