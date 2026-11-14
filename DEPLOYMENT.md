@@ -409,3 +409,46 @@ measured before being rejected: identical recall on real data, and it reintroduc
 - **Multi-EOA attackers** are caught by the weaker pool-level detector at half penalty, because
   same-block reversal under two addresses is indistinguishable from honest arbitrage.
 - **~37.3k gas** added to every swap, honest flow included.
+
+---
+
+# UHI11 — deploying the curation layer
+
+Everything runs from `contracts/` against Unichain Sepolia. Each step reads and writes
+`deployments/curation-1301.json`, so no address is ever copied by hand.
+
+```bash
+# 1. Demo tokens, hook, three fee-tier pools with depth, the price record, factory and migrator.
+forge script script/10_DeployCuration.s.sol --rpc-url $UNICHAIN_SEPOLIA_RPC_URL --private-key $PRIVATE_KEY --broadcast --slow
+
+# 2. Start the market (ordinary flow and arbitrage) and wait at least 10 minutes:
+#    vaults value themselves on a 10-minute average, and cannot open before one exists.
+FLOW_KEY=... ARB_KEY=... script/demo/keeper.sh
+
+# 3. One vault per curator, each from its own account.
+forge script script/11_OpenDemoVault.s.sol --sig "run(uint8)" 0 ... --private-key $CURATOR_A   # Tight, 0.05%
+forge script script/11_OpenDemoVault.s.sol --sig "run(uint8)" 1 ... --private-key $CURATOR_B   # Wide, 0.30%
+
+# 4. Keep everything alive, curators included.
+FLOW_KEY=... ARB_KEY=... CURATOR_KEYS="$CURATOR_A $CURATOR_B" script/demo/keeper.sh
+
+# 5. Prove it: the bytecode, then the deployed contracts end to end.
+../scripts/check-bytecode.sh
+LIVE_E2E=1 forge test --match-contract AntibodyLiveE2E -vv
+
+# 6. Point the frontend at it.
+cd ../frontend && node scripts/sync-curation.mjs
+```
+
+What went wrong on the way, so it does not again:
+
+- **Unichain caps a transaction at about 16.7M gas.** Growing the price record to 720 slots in one
+  call needs 23.4M and was refused, leaving a half-finished deploy. The record now grows 240 slots
+  per call. `forge script script/10_DeployCuration.s.sol --sig "finish()"` completes a deploy that
+  stopped after the pools opened.
+- **`openedAt` in the record is the simulation's timestamp.** The pools open about a minute later,
+  once the transactions land. Opening a vault exactly 10 minutes after `openedAt` failed with
+  `TargetPredatesOldestObservation`. Give it a margin.
+- **Token order is whatever the addresses give.** One deploy sorted tUSDC first, the next tWETH
+  first. The scripts, tests and frontend handle either order, and the live e2e suite has passed
+  against both.
