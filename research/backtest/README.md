@@ -10,8 +10,6 @@ cd contracts && BACKTEST=1 forge test --match-contract AntibodyBacktest -vv --ga
 BACKTEST=1 BACKTEST_K=10 forge test ...                                   # the same day with the widest band
 ```
 
-Raw results: `contracts/deployments/backtest-results-k3.json` and `-k10.json`.
-
 ## Method
 
 The replay does not re-run mainnet's amounts. It drives each local pool to the exact price each
@@ -31,50 +29,52 @@ income an LP could expect.
 Each vault holds $1M, half in each token. Periods are four hours. "Edge" is the protocol's own
 number: value against the vault's frozen positions, summed over settled periods.
 
-## Results — ETH $2,010 → $1,922 (−4.4%)
+## Results — ETH $2,010 → $1,922 (−4.4%), hook as shipped (k = 3)
 
 | Vault | LP vs holding, **base fee only** | Antibody premium earned | Re-centres | Edge (protocol) |
 |---|---:|---:|---:|---:|
-| Passive 0.05% ±10% | −$710 | $117,806 | 0 | +$5,759 |
-| Active 0.05% ±2% | −$15,346 | $94,666 | 102 | +$34,828 |
-| Passive 0.30% ±10% | +$2,141 | $44,709 | 0 | +$358 |
-| Active 0.30% ±2% | −$16,002 | $11,543 | 113 | +$3,648 |
+| Passive 0.05% ±10% | −$2,402 | $29,723 | 0 | +$2,490 |
+| Active 0.05% ±2% | −$14,489 | $46,780 | 102 | +$16,426 |
+| Passive 0.30% ±10% | +$319 | $1,331 | 0 | +$69 |
+| Active 0.30% ±2% | −$15,697 | $469 | 113 | −$1,938 |
 
 - On a falling day, base fees alone left the passive positions about even with holding. The active
-  ±2% strategies lost about $15–16k to holding, because re-centring turns the price move into
+  ±2% strategies lost about $14–16k to holding, because re-centring turns the price move into
   realised loss. The price guard never refused a re-centre.
 - The passive vaults' "edge" comes entirely from the first period. That period opens when the vault
   is created, so its benchmark is the deposit held idle, and choosing to provide liquidity at all
-  counts as that period's edge. From the second period on, the passive vault matched its benchmark
-  to within 1 wei (for example $1,028,541.799274 against $1,028,541.799273).
-- The active vaults' edge is positive although they lost to holding. The benchmark is "your own
-  positions, frozen". That measures whether the curator's moves beat leaving the book alone, not
-  whether liquidity provision beat holding. Both numbers are shown, deliberately.
+  counts as that period's edge. From the second period on, a passive vault matched its benchmark to
+  within 1 wei (for example $1,028,541.799274 against $1,028,541.799273).
+- The protocol's edge measures whether a curator's moves beat leaving the book alone, not whether
+  providing liquidity beat holding. Active 0.05% beat its frozen book while losing to holding.
+  Active 0.30% lost to both, and its curator was paid nothing. Both numbers are shown deliberately.
+- "Base fee only" subtracts the premium each vault earned, valued at each swap's price. Premium
+  earned in WETH then fell with ETH, so this column is approximate to about 1–2% of the premium.
+- The premium is not a forecast of income. It is what Antibody would have charged on mainnet's
+  actual flow, and some of that flow might not have traded at the higher fee.
 
 ## What Antibody charged, by signal
 
-| Signal | k = 3 (default) swaps · volume · premium | k = 10 (widest) swaps · volume · premium |
-|---|---|---|
-| None | 7,596 · $19.3M · — | 8,011 · $28.0M · — |
-| SandwichExit | 1 · $18k · $887 | 1 · $18k · $887 |
-| BlockReversal | 211 · $182k · $6,760 | 211 · $180k · $6,700 |
-| **SizeAnomaly** | **453 · $17.2M · $643,947** | **38 · $7.9M · $315,423** |
+| Signal | Before: ungated, k = 3 | **Shipped: repeat traders, k = 3** | Shipped, k = 10 |
+|---|---|---|---|
+| SandwichExit | 1 · $18k · $887 | 1 · $18k · $887 | 1 · $18k · $887 |
+| BlockReversal | 211 · $182k · $6,760 | 211 · $181k · $6,730 | 211 · $180k · $6,700 |
+| SizeAnomaly | 453 · **$17.2M (47%)** · $643,947 | 107 · **$3.5M (9.6%)** · $131,482 | 8 · $0.9M (2.5%) · $37,656 |
 
-**This is the most important finding here, and it is a problem.** The structural sandwich signals
-are rare, small and targeted, as designed. The statistical size detector is not. At the default
-band it charged the large swaps carrying **47% of the day's volume** ($17.2M of $36.7M), up to 5%
-each. Even at the widest band the owner can set, it charged 21%. On mainnet the largest trades are
-mostly aggregator flow. Charging them 5% would not earn LPs $644k; it would send that volume
-elsewhere. So the vault premiums in the first table are not a forecast.
+Each cell is swaps · volume · premium.
 
-A tested alternative charges a size anomaly only when the same trader also traded the pool within
-the last 8 blocks:
-- It cuts SizeAnomaly to 107 swaps, $3.5M of volume (9.6%) and $131k of premium.
-- It weakens resistance to address rotation. The UHI10 mainnet research found every real sandwich
-  exit used a fresh address, and five existing tests encode the "a fresh address still pays" property.
+**The finding that changed the hook.** The structural sandwich signals are rare, small and targeted,
+as designed. The statistical size detector, as shipped in UHI10, charged the large swaps carrying
+47% of the day's volume, up to 5% each. On mainnet the largest trades are mostly aggregator flow,
+and charging them 5% would not earn LPs $644k; it would send that volume elsewhere.
 
-That trade-off changes what the hook claims to do, so it is not made here. Measurements are kept so
-the choice can be made on data.
+So the hook now charges a size anomaly only to a trader who also traded the same pool within the
+last 8 blocks. That burst pattern is what toxic flow and sandwiching need. The cost is deliberate:
+a whale on a fresh address pays the base fee. A sandwich split across fresh addresses is still
+caught by BlockReversal, which consults no identity. The UHI10 tests that encoded "a fresh address
+still pays for size" were rewritten to state the new rule, and new tests pin both sides.
+
+Raw results: `contracts/deployments/backtest-results-k3.json` and `-k10.json`.
 
 ## Defects this replay found, both fixed
 

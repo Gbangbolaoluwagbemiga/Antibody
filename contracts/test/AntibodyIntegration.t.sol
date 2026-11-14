@@ -334,24 +334,41 @@ contract AntibodyIntegrationTest is BaseTest {
 
         vm.roll(startBlock + hook.DECAY_WINDOW());
         (, uint24 atWindow,,) = hook.quote(poolId, attacker, true, anomalous);
+        assertLt(atWindow, previous, "still falling at the window's last block");
 
-        vm.roll(startBlock + hook.DECAY_WINDOW() + 50);
-        (, uint24 wellPast,,) = hook.quote(poolId, attacker, true, anomalous);
-
-        assertEq(atWindow, wellPast, "the surcharge must be exactly zero at the window edge, not merely small");
+        // Past the window the trader is no longer in a burst, so the size is not charged at all:
+        // the schedule ends at exactly the base fee, not merely somewhere small.
+        vm.roll(startBlock + hook.DECAY_WINDOW() + 1);
+        (, uint24 past,,) = hook.quote(poolId, attacker, true, anomalous);
+        assertEq(past, hook.baseFeeOf(poolId), "past the window, exactly the base fee");
     }
 
-    /// @dev The bug the plan originally had: decaying the *whole* penalty by time since last trade
-    ///      would let a large toxic trade from a never-seen address through at zero cost, because
-    ///      its elapsed time is effectively infinite. That is the case we most want to catch.
-    function test_freshAddress_stillPaysForAnomalousSize() public {
+    /// @dev A large trade from an address the pool has not seen pays the base fee. This reverses a
+    ///      UHI10 property on evidence: replaying a day of mainnet USDC/WETH flow, charging every
+    ///      outsized trade taxed 47% of all volume, mostly aggregator flow. The cost is accepted
+    ///      knowingly — a whale on a fresh address is not charged for size — and a sandwich split
+    ///      across fresh addresses is still caught by BlockReversal, which consults no identity.
+    function test_freshAddress_largeTradeAlone_paysTheBaseFee() public {
         _calibrate();
 
         address stranger = makeAddr("stranger");
         (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(poolId, stranger, true, TYPICAL_SWAP * 400);
 
-        assertEq(uint8(signal), uint8(IAntibodySignal.Signal.SizeAnomaly), "size anomaly must fire for a new address");
-        assertGt(fee, hook.baseFeeOf(poolId), "a first-time trader must still pay for anomalous size");
+        assertEq(uint8(signal), uint8(IAntibodySignal.Signal.None), "size alone is not toxicity");
+        assertEq(fee, hook.baseFeeOf(poolId), "a first-time trader pays the base fee");
+    }
+
+    /// @dev The same size, from a trader already active in the pool this window, is charged.
+    function test_repeatTrader_paysForAnomalousSize() public {
+        _calibrate();
+
+        vm.roll(vm.getBlockNumber() + hook.DECAY_WINDOW() + 1);
+        _swap(attacker, true, TYPICAL_SWAP);
+        vm.roll(vm.getBlockNumber() + 1);
+        (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(poolId, attacker, true, TYPICAL_SWAP * 400);
+
+        assertEq(uint8(signal), uint8(IAntibodySignal.Signal.SizeAnomaly), "a burst of size is priced");
+        assertGt(fee, hook.baseFeeOf(poolId));
     }
 
     // ─────────────────────────────────────────────────────────────────────────────

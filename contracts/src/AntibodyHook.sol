@@ -534,7 +534,18 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         // ── Signal 3: statistical. Suppressed entirely until the pool has enough history.
         // A baseline with no data has no opinion; asserting one anyway is exactly the
         // "subjective input" this project exists to eliminate.
-        if (b.sampleCount >= minSamples && thresholdScore > 0 && ratio > thresholdScore) {
+        //
+        // And charged only to a trader who also traded this pool within DECAY_WINDOW blocks. Size
+        // alone is not toxicity. Replaying a day of mainnet USDC/WETH flow (8,262 swaps,
+        // research/backtest) showed the ungated rule charging the large trades that carried 47% of
+        // the day's volume, up to 5% each: mostly aggregator flow, which would simply leave. Gated
+        // on repetition, the burst pattern that toxic flow and sandwiching need, it charged 9.6%.
+        // The cost is deliberate: a whale on a fresh address pays the base fee. A sandwich on fresh
+        // addresses is still caught, by BlockReversal above, which consults no identity at all.
+        if (
+            b.sampleCount >= minSamples && thresholdScore > 0 && ratio > thresholdScore && tr.lastBlock != 0
+                && block.number - tr.lastBlock <= DECAY_WINDOW
+        ) {
             uint256 excess = ratio - thresholdScore;
             // Penalty scales with how far past the pool's own band the trade sits, reaching the
             // ceiling at 2x the threshold. Proportional, not a cliff.

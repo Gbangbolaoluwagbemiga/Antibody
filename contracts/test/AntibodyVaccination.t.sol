@@ -100,10 +100,17 @@ contract AntibodyVaccinationTest is BaseTest {
         assertTrue(hook.isCalibrated(idB), "and it must have an opinion immediately");
         assertEq(hook.currentThreshold(idB), donorThreshold, "which is the sibling's, exactly");
 
-        // And it actually defends: an oversized trade is priced on the new pool's first swap.
-        (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(idB, honest, true, TYPICAL * 400);
-        assertEq(uint8(signal), uint8(IAntibodySignal.Signal.SizeAnomaly), "protected from swap one");
-        assertGt(fee, hook.baseFeeOf(idB));
+        // And it actually defends: a burst of size is priced from the new pool's second swap,
+        // where an unvaccinated pool would stay silent until it had seen `minSamples` of its own.
+        _assertArmedFromSecondSwap(b);
+    }
+
+    function _assertArmedFromSecondSwap(PoolKey memory b) internal {
+        _swap(b, honest, true, TYPICAL);
+        vm.roll(vm.getBlockNumber() + 1);
+        (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(b.toId(), honest, true, TYPICAL * 400);
+        assertEq(uint8(signal), uint8(IAntibodySignal.Signal.SizeAnomaly), "armed from the second swap, not the twentieth");
+        assertGt(fee, hook.baseFeeOf(b.toId()));
     }
 
     /// @dev An uncalibrated pool has nothing to give. Passing on an unearned opinion would launder

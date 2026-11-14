@@ -162,9 +162,11 @@ contract AntibodySizeRatioTest is BaseTest {
     }
 
     /// @dev The property the judge said was lost: an outsized trade must be an anomaly from
-    ///      either side of the book.
+    ///      either side of the book. Charged to a trader who is back in the pool within the decay
+    ///      window — size alone is not toxicity (see the backtest), a burst of it is.
     function test_sizeAnomaly_firesOnAWhale_inEitherToken() public {
         _calibrate();
+        _sellWeth(whale, ONE_WETH / 10); // the whale has just traded here
         vm.roll(vm.getBlockNumber() + 1);
 
         (IAntibodySignal.Signal sellingWeth,,,) = hook.quote(poolId, whale, wethIsToken0, 20 * ONE_WETH);
@@ -172,6 +174,22 @@ contract AntibodySizeRatioTest is BaseTest {
 
         assertEq(uint8(sellingWeth), uint8(IAntibodySignal.Signal.SizeAnomaly), "20x trade in WETH went unseen");
         assertEq(uint8(sellingUsdc), uint8(IAntibodySignal.Signal.SizeAnomaly), "20x trade in USDC went unseen");
+    }
+
+    /// @dev The same whale, arriving alone, pays the base fee. Replaying a day of mainnet flow showed
+    ///      the ungated rule charging the trades that carried 47% of all volume — mostly aggregator
+    ///      flow, which would leave rather than pay. A single large trade is ordinary; a burst is not.
+    function test_loneWhale_paysTheBaseFee_inEitherToken() public {
+        _calibrate();
+        vm.roll(vm.getBlockNumber() + hook.DECAY_WINDOW() + 1);
+        _assertBaseFeeOnly(wethIsToken0, 20 * ONE_WETH, "a lone WETH whale is not charged for size");
+        _assertBaseFeeOnly(!wethIsToken0, 20 * ONE_WETH_IN_USDC, "nor a lone USDC whale");
+    }
+
+    function _assertBaseFeeOnly(bool zeroForOne, uint256 amount, string memory why) internal view {
+        (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(poolId, whale, zeroForOne, amount);
+        assertEq(uint8(signal), uint8(IAntibodySignal.Signal.None), why);
+        assertEq(fee, hook.baseFeeOf(poolId), why);
     }
 
     /// @dev And the converse, so the fix cannot be satisfied by firing on everything.
@@ -190,6 +208,7 @@ contract AntibodySizeRatioTest is BaseTest {
     ///      is the path where the old measure was wrong twice over.
     function test_sizeAnomaly_firesOnAnExecutedExactOutputWhale() public {
         _calibrate();
+        _sellWeth(whale, ONE_WETH / 10); // back within the window
         vm.roll(vm.getBlockNumber() + 1);
 
         vm.expectEmit(true, true, false, false, address(hook));
