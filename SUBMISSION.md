@@ -27,6 +27,11 @@ Tests: 175 passing (`forge test`), plus two opt-in suites:
   curator trying to dump the vault, a pushed price, and a full period settling into the registry.
 - `BACKTEST=1 forge test --match-contract AntibodyBacktest --gas-limit 900000000000` replays a day of
   real mainnet flow ([report](research/backtest/README.md)).
+- `cd frontend && E2E_PRIVATE_KEY=0x… pnpm e2e` drives the **real frontend** against the live
+  deployment in a browser (24 tests): every page and number against chain, then a depositor's whole
+  journey signed and sent for real — mint, deposit, exit to tUSDC, exit in kind, move curator, settle.
+  Deposits, in-kind exits and moves are checked to contain no swap. It found five frontend defects,
+  all fixed, including an in-kind exit that ran out of gas when a wallet sent the bare estimate.
 
 ## Live on Unichain Sepolia
 
