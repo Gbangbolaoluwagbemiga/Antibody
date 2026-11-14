@@ -412,7 +412,9 @@ contract AntibodyVaultTest is BaseTest {
 
         assertApproxEqRel(alicePaid, 2 * bobPaid, 0.01e18, "two-to-one in, two-to-one out");
         assertEq(vault.totalSupply(), 0, "everyone has left");
-        assertEq(vault.rangeCount(), 2, "the ranges remain listed");
+        // The 0.05% range was emptied by the move and the benchmark never held it (it opened empty),
+        // so the vault forgot it; the 0.30% range was emptied by exits and stays listed.
+        assertEq(vault.rangeCount(), 1, "an emptied range is forgotten");
         assertEq(_liquidityOf(standard, -600, 600) + _liquidityOf(fine, -600, 600), 0, "and are empty");
     }
 

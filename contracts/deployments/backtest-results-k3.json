@@ -1,0 +1,62 @@
+{
+  "A05": {
+    "antibodyPremiumEarnedUsd6": 94666601970,
+    "depositorValueUsd6": 1050450436459,
+    "edgeOverBenchmarkUsd6": 34828215002,
+    "endValueUsd6": 1057620360711,
+    "feeIncomeUsd6": 98186151502,
+    "holdValueUsd6": 978300025805,
+    "name": "Active 0.05%",
+    "rebalances": 102,
+    "refusedByGuard": 0,
+    "startValueUsd6": 999999999999
+  },
+  "A30": {
+    "antibodyPremiumEarnedUsd6": 11543859665,
+    "depositorValueUsd6": 973120680064,
+    "edgeOverBenchmarkUsd6": 3648324183,
+    "endValueUsd6": 973841865461,
+    "feeIncomeUsd6": 14558846662,
+    "holdValueUsd6": 978300025805,
+    "name": "Active 0.30%",
+    "rebalances": 113,
+    "refusedByGuard": 0,
+    "startValueUsd6": 999999999999
+  },
+  "P05": {
+    "antibodyPremiumEarnedUsd6": 117806715397,
+    "depositorValueUsd6": 1094138670879,
+    "edgeOverBenchmarkUsd6": 5759887216,
+    "endValueUsd6": 1095395801217,
+    "feeIncomeUsd6": 121244989909,
+    "holdValueUsd6": 978300025805,
+    "name": "Passive 0.05%",
+    "rebalances": 0,
+    "refusedByGuard": 0,
+    "startValueUsd6": 999999999999
+  },
+  "P30": {
+    "antibodyPremiumEarnedUsd6": 44709841836,
+    "depositorValueUsd6": 1025077313988,
+    "edgeOverBenchmarkUsd6": 358212717,
+    "endValueUsd6": 1025150878347,
+    "feeIncomeUsd6": 51014700234,
+    "holdValueUsd6": 978300025805,
+    "name": "Passive 0.30%",
+    "rebalances": 0,
+    "refusedByGuard": 0,
+    "startValueUsd6": 999999999999
+  },
+  "antibodyPremiumUsd6": 651595573391,
+  "baseFeesUsd6": 39431203922,
+  "blockReversalPremiumUsd6": 6760469120,
+  "blockReversalSwaps": 211,
+  "ethEndUsd6": 1922800361,
+  "ethStartUsd6": 2010035812,
+  "k": 3,
+  "sandwichExitSwaps": 1,
+  "sizeAnomalyPremiumUsd6": 643947489493,
+  "sizeAnomalySwaps": 453,
+  "swaps": 8261,
+  "volumeUsd6": 36668219834790
+}

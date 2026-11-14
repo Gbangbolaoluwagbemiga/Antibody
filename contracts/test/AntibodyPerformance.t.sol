@@ -4,6 +4,7 @@ pragma solidity ^0.8.26;
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
 import {VaultHarness} from "./utils/VaultHarness.sol";
 import {AntibodyVault} from "../src/AntibodyVault.sol";
@@ -168,6 +169,43 @@ contract AntibodyPerformanceTest is VaultHarness {
         vm.prank(makeAddr("anyone"));
         vault.crystallize();
         assertEq(vault.epochStart(), vm.getBlockTimestamp(), "a new period opened");
+    }
+
+    /// @dev Found by replaying a day of mainnet flow (AntibodyBacktest). The benchmark earns fees
+    ///      through the pool's fee-growth counters for the ranges it froze. If the curator empties
+    ///      one of those ranges and nobody else has liquidity on its ticks, v4 clears the ticks; when
+    ///      they are initialised again, their counters restart by convention and the benchmark's
+    ///      fees for that range jump by an arbitrary amount. The replay produced a benchmark of
+    ///      3.8e56. So a range the benchmark holds keeps one unit of liquidity until the period ends.
+    function test_benchmark_staysHonest_whenTheCuratorLeavesAndReturnsToItsRange() public {
+        _openFirstPeriodIn(0); // the book now holds the 0.05% range [LOWER, UPPER]
+        _move(0, 1); // leave it entirely...
+        assertEq(_liquidityOf(fine), 1, "one unit stays behind, keeping the ticks alive");
+        assertEq(vault.rangeCount(), 2, "so the range is still listed");
+
+        _flow(fine, 20, 600e18); // ...while the price trades through it...
+        _move(1, 0); // ...and come back, initialising nothing anew.
+        _flow(fine, 20, 600e18);
+        _endPeriod();
+
+        uint256 nav = vault.totalAssets();
+        uint256 bench = vault.benchmarkAssets();
+        // Same range at both ends of the period; the vault only missed what the 0.05% range earned
+        // while it sat in the 0.30% pool. Nowhere near an arbitrary jump.
+        assertApproxEqRel(bench, nav, 0.02e18, "the benchmark is a sane number");
+
+        vault.crystallize(); // the next book holds the 0.05% range again
+
+        _move(0, 1);
+        assertEq(_liquidityOf(fine), 1, "left again, one unit kept for the new book");
+        _endPeriod();
+        vault.crystallize();
+        assertEq(_liquidityOf(fine), 0, "once no benchmark needs it, the unit is swept");
+        assertEq(vault.rangeCount(), 1, "and the range forgotten");
+    }
+
+    function _liquidityOf(PoolKey memory key) internal view returns (uint128 l) {
+        (l,,) = poolManager.getPositionInfo(key.toId(), address(vault), LOWER, UPPER, bytes32(0));
     }
 
     function test_feeRate_andPeriod_areBounded() public {

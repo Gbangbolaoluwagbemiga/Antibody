@@ -417,11 +417,48 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         _startEpoch();
     }
 
+    /// @dev How much of a removal actually leaves. A range the benchmark still holds keeps one unit
+    ///      of liquidity until the period ends: if the vault emptied it, v4 could clear its ticks,
+    ///      and a re-initialised tick restarts its fee counter — so the benchmark's fees for that
+    ///      range would jump by an arbitrary amount. Replaying a day of mainnet flow through a
+    ///      curator that re-centres produced exactly that: a benchmark of 3.8e56. One unit of
+    ///      liquidity is worth nothing and keeps the counter continuous; `_startEpoch` sweeps it.
+    function _removable(PoolKey memory key, Action memory a) private view returns (uint256) {
+        (uint128 held,,) = poolManager.getPositionInfo(key.toId(), address(this), a.tickLower, a.tickUpper, bytes32(0));
+        if (a.liquidity < held) return a.liquidity;
+        PoolId id = key.toId();
+        for (uint256 i = 0; i < _book.length; i++) {
+            AntibodyBenchmark.Holding memory h = _book[i];
+            if (PoolId.unwrap(h.poolId) == PoolId.unwrap(id) && h.tickLower == a.tickLower && h.tickUpper == a.tickUpper) {
+                return held - 1;
+            }
+        }
+        return a.liquidity;
+    }
+
+    /// @dev Release the single units `_removable` kept, once the benchmark that needed them is gone.
+    function _sweepDust() private {
+        Action[] memory dust = new Action[](_ranges.length);
+        uint256 n;
+        for (uint256 i = 0; i < _ranges.length; i++) {
+            Range memory r = _ranges[i];
+            (uint128 held,,) =
+                poolManager.getPositionInfo(_pools[r.pool].toId(), address(this), r.tickLower, r.tickUpper, bytes32(0));
+            if (held == 1) dust[n++] = Action(Op.Remove, r.pool, r.tickLower, r.tickUpper, 1, false, 0);
+        }
+        if (n == 0) return;
+        assembly ("memory-safe") {
+            mstore(dust, n)
+        }
+        poolManager.unlock(abi.encode(Callback.Rebalance, abi.encode(dust)));
+    }
+
     /// @dev Freeze the vault as it stands. The book holds the same liquidity in the same ranges and
     ///      starts earning from now; whatever the real positions earned and have not collected is
     ///      carried as idle, so the book opens worth exactly what the vault is.
     function _startEpoch() private {
         delete _book;
+        _sweepDust();
         (AntibodyBenchmark.Holding[] memory book, uint256 u0, uint256 u1) =
             benchmark.capture(address(this), _rangesAsHoldings());
         for (uint256 i = 0; i < book.length; i++) {
@@ -623,9 +660,10 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
             if (a.op == Op.Swap) {
                 _swapExactIn(key, a.zeroForOne, a.amountIn, recordTick);
             } else {
-                int256 delta = a.op == Op.Add ? int256(uint256(a.liquidity)) : -int256(uint256(a.liquidity));
+                int256 delta = a.op == Op.Add ? int256(uint256(a.liquidity)) : -int256(_removable(key, a));
                 poolManager.modifyLiquidity(key, ModifyLiquidityParams(a.tickLower, a.tickUpper, delta, bytes32(0)), "");
                 if (a.op == Op.Add) _track(a.pool, a.tickLower, a.tickUpper);
+                else _untrackIfEmpty(key, a.pool, a.tickLower, a.tickUpper);
             }
         }
     }
@@ -788,6 +826,23 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         }
         if (_ranges.length == MAX_RANGES) revert TooManyRanges();
         _ranges.push(Range(pool, tickLower, tickUpper));
+    }
+
+    /// @dev A range withdrawn to zero is forgotten. Removing liquidity in v4 collects every fee the
+    ///      position earned, so an empty range holds nothing at all — and keeping it would let an
+    ///      active curator's eighth re-centre fail with `TooManyRanges`. Found by replaying a day of
+    ///      mainnet flow through a curator that re-centres as the price moves.
+    function _untrackIfEmpty(PoolKey memory key, uint8 pool, int24 tickLower, int24 tickUpper) private {
+        (uint128 left,,) = poolManager.getPositionInfo(key.toId(), address(this), tickLower, tickUpper, bytes32(0));
+        if (left != 0) return;
+        for (uint256 i = 0; i < _ranges.length; i++) {
+            Range memory r = _ranges[i];
+            if (r.pool == pool && r.tickLower == tickLower && r.tickUpper == tickUpper) {
+                _ranges[i] = _ranges[_ranges.length - 1];
+                _ranges.pop();
+                return;
+            }
+        }
     }
 
     function _assetCurrency() private view returns (Currency) {
