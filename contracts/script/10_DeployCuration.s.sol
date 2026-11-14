@@ -6,6 +6,7 @@ import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -73,28 +74,12 @@ contract DeployCurationScript is CurationBase {
             poolManager.initialize(key, startPrice);
             _mintFullRange(key, startPrice, wethIsToken0, deployer);
         }
-        hook.increaseObservationCardinalityNext(RECORD_SLOTS, _keyOf(t0, t1, hook, 0).toId());
-
-        AntibodyVaultFactory factory =
-            new AntibodyVaultFactory(poolManager, hook, keccak256(type(AntibodyVault).creationCode));
-        StrategyMigrator migrator = new StrategyMigrator(poolManager, factory.registry());
+        _growRecord(hook, _keyOf(t0, t1, hook, 0).toId());
+        (AntibodyVaultFactory factory, StrategyMigrator migrator) = _deployFactory(hook);
 
         vm.stopBroadcast();
 
-        string memory j = "curation";
-        vm.serializeAddress(j, "token0", t0);
-        vm.serializeAddress(j, "token1", t1);
-        vm.serializeAddress(j, "weth", address(weth));
-        vm.serializeAddress(j, "usdc", address(usdc));
-        vm.serializeAddress(j, "hook", address(hook));
-        vm.serializeAddress(j, "factory", address(factory));
-        vm.serializeAddress(j, "registry", address(factory.registry()));
-        vm.serializeAddress(j, "benchmark", address(factory.benchmark()));
-        vm.serializeAddress(j, "migrator", address(migrator));
-        vm.serializeAddress(j, "deployer", deployer);
-        vm.serializeUint(j, "chainId", block.chainid);
-        string memory out = vm.serializeUint(j, "openedAt", block.timestamp);
-        vm.writeJson(out, _deploymentPath());
+        _record(t0, t1, address(weth), address(usdc), hook, factory, migrator, deployer, block.timestamp);
 
         console.log("Curation layer deployed; recorded in", _deploymentPath());
         console.log("  hook     ", address(hook));
@@ -103,6 +88,65 @@ contract DeployCurationScript is CurationBase {
         console.log("  tWETH    ", address(weth));
         console.log("  tUSDC    ", address(usdc));
         console.log("Open vaults no earlier than 10 minutes from now (11_OpenDemoVaults).");
+    }
+
+    /// @notice Complete a deployment that stopped after the pools were opened — the tokens, hook and
+    ///         pools are read back from the deployment record and left as they are.
+    function finish() external {
+        _uniswap();
+        address t0 = _read("token0");
+        address t1 = _read("token1");
+        AntibodyHook hook = AntibodyHook(_read("hook"));
+        uint256 openedAt = vm.parseJsonUint(vm.readFile(_deploymentPath()), ".openedAt");
+
+        vm.startBroadcast();
+        _growRecord(hook, _keyOf(t0, t1, hook, 0).toId());
+        (AntibodyVaultFactory factory, StrategyMigrator migrator) = _deployFactory(hook);
+        vm.stopBroadcast();
+
+        _record(t0, t1, _read("weth"), _read("usdc"), hook, factory, migrator, _read("deployer"), openedAt);
+        console.log("Finished; factory", address(factory), "migrator", address(migrator));
+    }
+
+    /// @dev Each new slot costs a cold SSTORE, ~32k gas. Unichain caps a transaction near 16.7M gas,
+    ///      so 720 slots in one call (23.4M) is refused; 240 per call stays well under the cap.
+    function _growRecord(AntibodyHook hook, PoolId id) private {
+        (,, uint16 next) = hook.stateById(id);
+        while (next < RECORD_SLOTS) {
+            next = next + 240 > RECORD_SLOTS ? RECORD_SLOTS : next + 240;
+            hook.increaseObservationCardinalityNext(next, id);
+        }
+    }
+
+    function _deployFactory(AntibodyHook hook) private returns (AntibodyVaultFactory factory, StrategyMigrator migrator) {
+        factory = new AntibodyVaultFactory(poolManager, hook, keccak256(type(AntibodyVault).creationCode));
+        migrator = new StrategyMigrator(poolManager, factory.registry());
+    }
+
+    function _record(
+        address t0,
+        address t1,
+        address weth,
+        address usdc,
+        AntibodyHook hook,
+        AntibodyVaultFactory factory,
+        StrategyMigrator migrator,
+        address deployer,
+        uint256 openedAt
+    ) private {
+        string memory j = "curation";
+        vm.serializeAddress(j, "token0", t0);
+        vm.serializeAddress(j, "token1", t1);
+        vm.serializeAddress(j, "weth", weth);
+        vm.serializeAddress(j, "usdc", usdc);
+        vm.serializeAddress(j, "hook", address(hook));
+        vm.serializeAddress(j, "factory", address(factory));
+        vm.serializeAddress(j, "registry", address(factory.registry()));
+        vm.serializeAddress(j, "benchmark", address(factory.benchmark()));
+        vm.serializeAddress(j, "migrator", address(migrator));
+        vm.serializeAddress(j, "deployer", deployer);
+        vm.serializeUint(j, "chainId", block.chainid);
+        vm.writeJson(vm.serializeUint(j, "openedAt", openedAt), _deploymentPath());
     }
 
     function _deployHook(address owner) private returns (AntibodyHook hook) {

@@ -14,6 +14,7 @@ import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmo
 
 import {CurationBase} from "./curation/CurationBase.sol";
 import {AntibodyVault} from "../src/AntibodyVault.sol";
+import {AntibodyHook} from "../src/AntibodyHook.sol";
 
 /// @notice The market a curated vault needs in order to be worth demonstrating. Three roles, each
 ///         run from its own account by `script/demo/keeper.sh`:
@@ -133,12 +134,14 @@ contract KeeperScript is CurationBase {
         uint256 idle = vault.idleAsset();
         if (idle > nav / 2 + CHUNK / 10) {
             uint256 want = idle - nav / 2;
-            uint256 piece = want < CHUNK ? want : CHUNK;
-            AntibodyVault.Action[] memory swap = new AntibodyVault.Action[](1);
-            // Swaps always run in pool 0, the deepest and the price source.
-            swap[0] = AntibodyVault.Action(AntibodyVault.Op.Swap, 0, 0, 0, 0, vault.assetIsToken0(), uint128(piece));
-            vault.rebalance(swap);
-            console.log("curate: swapped tUSDC", piece);
+            uint256 piece = _ordinaryPiece(_key(0), vault.assetIsToken0(), want < CHUNK ? want : CHUNK);
+            if (piece > 0) {
+                AntibodyVault.Action[] memory swap = new AntibodyVault.Action[](1);
+                // Swaps always run in pool 0, the deepest and the price source.
+                swap[0] = AntibodyVault.Action(AntibodyVault.Op.Swap, 0, 0, 0, 0, vault.assetIsToken0(), uint128(piece));
+                vault.rebalance(swap);
+                console.log("curate: swapped tUSDC", piece);
+            }
         }
 
         // 2. Put what the vault can afford into its range.
@@ -159,6 +162,24 @@ contract KeeperScript is CurationBase {
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
+
+    /// @dev The largest swap, up to `cap`, that Antibody would charge only the pool's base fee.
+    ///      A vault's swap passes through the same hook as everyone's, and a piece far larger than the
+    ///      pool's ordinary flow is priced as an anomaly — enough to trip the vault's own 0.5% loss
+    ///      bound. So the curator asks the hook first and trades like an ordinary participant.
+    function _ordinaryPiece(PoolKey memory key, bool zeroForOne, uint256 cap) private view returns (uint256 lo) {
+        AntibodyHook hook = AntibodyHook(_read("hook"));
+        uint24 base = hook.baseFeeOf(key.toId());
+        uint256 hi = cap;
+        (, uint24 fee,,) = hook.quote(key.toId(), msg.sender, zeroForOne, cap);
+        if (fee <= base) return cap;
+        for (uint256 i = 0; i < 24; i++) {
+            uint256 mid = (lo + hi) / 2;
+            (, fee,,) = hook.quote(key.toId(), msg.sender, zeroForOne, mid);
+            if (fee <= base) lo = mid;
+            else hi = mid;
+        }
+    }
 
     function _anchor(bool wethIsToken0) private pure returns (int24) {
         return wethIsToken0 ? int24(-196_200) : int24(196_200);

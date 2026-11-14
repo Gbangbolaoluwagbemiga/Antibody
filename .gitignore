@@ -49,3 +49,6 @@ CORRECTION-NOTICE.md
 
 # Draft of the organiser-facing update — internal until filed.
 PROJECT-UPDATE.md
+
+# The keeper bots broadcast every few seconds; their logs are noise, not deployment records.
+contracts/broadcast/12_Keeper.s.sol/
