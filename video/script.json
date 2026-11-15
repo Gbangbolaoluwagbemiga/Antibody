@@ -40,8 +40,8 @@
     },
     {
       "id": "08-connect",
-      "scene": "Click Connect wallet, then Get 50,000 tUSDC, and confirm in the wallet.",
-      "text": "I connect a fresh wallet, and mint some test USDC."
+      "scene": "Click Connect wallet and approve in MetaMask, then Get 50,000 tUSDC and confirm in MetaMask.",
+      "text": "I connect a fresh MetaMask wallet, and mint some test USDC."
     },
     {
       "id": "09-deposit",

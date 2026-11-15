@@ -10,10 +10,11 @@
  * segments cross-fade. Writes video/out/antibody-pitch-x.mp4 and refuses to exceed maxSeconds.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { timeMap } from "../timemap.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const video = join(here, "..");
@@ -57,15 +58,8 @@ if (total > cfg.maxSeconds) throw new Error(`pitch runs ${total.toFixed(1)}s, ov
 // ── 2. the demo recording's scene clock (same map as assemble.mjs) ──
 const marks = JSON.parse(readFileSync(join(demo, "marks.json"), "utf8"));
 const demoDur = JSON.parse(readFileSync(join(demo, "durations.json"), "utf8"));
-const dEnd = marks[marks.length - 1].t + demoDur[marks[marks.length - 1].id] + 2.0;
-const mapSeg = [];
-marks.forEach((m, i) => {
-  const sceneEnd = i + 1 < marks.length ? marks[i + 1].t : dEnd;
-  const spoken = Math.min(sceneEnd, m.t + demoDur[m.id] + 0.8);
-  mapSeg.push([m.t, spoken, 1]);
-  if (sceneEnd > spoken) mapSeg.push([spoken, sceneEnd, Math.min(6, Math.max(1, (sceneEnd - spoken) / 0.6))]);
-});
-const map = (x) => mapSeg.reduce((o, [a, b, r]) => (x <= a ? o : o + (Math.min(x, b) - a) / r), 0);
+const demoPopups = existsSync(join(demo, "popups.json")) ? JSON.parse(readFileSync(join(demo, "popups.json"), "utf8")) : [];
+const { end: dEnd, map } = timeMap(marks, demoDur, demoPopups);
 const sceneAt = (id) => map(marks.find((m) => m.id === id).t);
 const sceneAfter = (id) => {
   const i = marks.findIndex((m) => m.id === id);
@@ -148,7 +142,7 @@ for (const s of segs) {
   } else {
     const a = sceneAt(s.footage[0]);
     const b = sceneAfter(s.footage[s.footage.length - 1]);
-    const speed = Math.min(3.2, Math.max(0.85, (b - a) / s.V));
+    const speed = Math.min(2.4, Math.max(0.85, (b - a) / s.V));
     inputs.push("-ss", a.toFixed(3), "-t", (speed * s.V + 0.5).toFixed(3), "-i", join(demo, "picture.mp4"));
     // Zoomed into the content column: the full 1920px page is unreadable on a phone.
     const [cx, cy, cw, ch] = s.crop ?? [0, 0, 1920, 1080];

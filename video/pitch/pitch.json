@@ -40,7 +40,7 @@
       "text": "Here it is, live on Unichain. A fresh wallet deposits, priced at the record.",
       "crop": [
         460,
-        135,
+        0,
         1440,
         810
       ]
@@ -54,7 +54,7 @@
       "text": "Exit in kind with no swap at all, or move to another curator in one transaction.",
       "crop": [
         460,
-        135,
+        0,
         1440,
         810
       ]

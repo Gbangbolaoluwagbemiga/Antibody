@@ -174,13 +174,13 @@ test.describe("every page, read from chain", () => {
     const ids = await page.locator(".probe-verdict").evaluateAll((els) => els.map((e) => e.id));
     expect(new Set(ids).size).toBe(ids.length);
     const slider = probe.locator('input[type="range"]');
+    // A quote is a live read; under a busy public RPC it can take several seconds, so wait for the
+    // answer rather than for a fixed time.
     await slider.fill("0.05");
-    await page.waitForTimeout(2_500);
-    const small = await verdict.innerText();
+    await expect(verdict).toContainText("No signal", { timeout: 20_000 });
     await slider.fill("6");
-    await page.waitForTimeout(2_500);
-    const large = await verdict.innerText();
-    expect(large).not.toEqual(small);
+    await expect(verdict).toContainText("SizeAnomaly", { timeout: 20_000 });
+    await expect(verdict).not.toContainText("1.0× base");
   });
 
   test("the theme toggle switches and remembers", async ({ page }) => {
@@ -275,9 +275,9 @@ test.describe.serial("a depositor's whole journey, signed and sent for real", ()
     }
     const sharesBefore = await sharesOf(tight, wallet.address);
     const usdcBefore = await balanceOf(CURATION.usdc, wallet.address);
-    await expect(page.locator(".ws-actions .btn-primary")).toHaveText("Deposit");
+    await expect(page.locator("section", { has: page.locator("h2", { hasText: "Your position" }) }).locator(".ws-actions .btn-primary")).toHaveText("Deposit");
     const preview = await client.readContract({ address: tight, abi: VAULT_ABI, functionName: "previewDeposit", args: [assets] });
-    await page.locator(".ws-actions .btn-primary").click();
+    await page.locator("section", { has: page.locator("h2", { hasText: "Your position" }) }).locator(".ws-actions .btn-primary").click();
     const hash = await confirmed(page, "Deposit");
     const got = (await sharesOf(tight, wallet.address)) - sharesBefore;
     expect(await balanceOf(CURATION.usdc, wallet.address)).toBe(usdcBefore - assets);
@@ -327,8 +327,6 @@ test.describe.serial("a depositor's whole journey, signed and sent for real", ()
 
   test("moves the rest to the other curator in one transaction, with no swap and no value lost", async () => {
     await page.getByRole("button", { name: "Move curator" }).click();
-    const worthBefore = await worthOf(tight, wallet.address);
-    const destBefore = await worthOf(wide, wallet.address);
     if (await page.getByRole("button", { name: "Approve the migrator" }).isVisible()) {
       await page.getByRole("button", { name: "Approve the migrator" }).click();
       await confirmed(page, "Approve the migrator");
@@ -338,10 +336,22 @@ test.describe.serial("a depositor's whole journey, signed and sent for real", ()
     const hash = await confirmed(page, "Move");
     expect(await swapsIn(hash)).toBe(0);
     expect(await sharesOf(tight, wallet.address)).toBe(0n);
-    const moved = (await worthOf(wide, wallet.address)) - destBefore;
-    // Both vaults are valued at the same record; what arrives is what left, to within rounding.
-    expect(Number(moved)).toBeGreaterThan(Number(worthBefore) * 0.999);
-    expect(Number(moved)).toBeLessThan(Number(worthBefore) * 1.001);
+    // Value is compared across one block: what the position was worth in the block before the move,
+    // against what arrived in the move's own block. Read further apart, the price record moves both
+    // vaults' values, and that is the market, not the migration.
+    const at = (await client.getTransactionReceipt({ hash })).blockNumber;
+    const valueAt = async (vault: Address, block: bigint) => {
+      const shares = await client.readContract({ address: vault, abi: VAULT_ABI, functionName: "balanceOf", args: [wallet.address], blockNumber: block });
+      return { shares, block };
+    };
+    const assetsOf = (vault: Address, shares: bigint, block: bigint) =>
+      shares === 0n ? Promise.resolve(0n) : client.readContract({ address: vault, abi: VAULT_ABI, functionName: "convertToAssets", args: [shares], blockNumber: block });
+    const src = await valueAt(tight, at - 1n);
+    const left = await assetsOf(tight, src.shares, at - 1n);
+    const [destBefore, destAfter] = [await valueAt(wide, at - 1n), await valueAt(wide, at)];
+    const arrived = await assetsOf(wide, destAfter.shares - destBefore.shares, at);
+    expect(Number(arrived)).toBeGreaterThan(Number(left) * 0.999);
+    expect(Number(arrived)).toBeLessThan(Number(left) * 1.001);
     await expect(page.getByText("You hold no shares of this vault yet.")).toBeVisible();
   });
 

@@ -1,9 +1,10 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodeFunctionData, formatUnits, parseEther, type Address, type Hex } from "viem";
-import { generatePrivateKey } from "viem/accounts";
+import { english, generateMnemonic, generatePrivateKey, mnemonicToAccount } from "viem/accounts";
 import { CURATION, listVaults, readVault } from "../../src/lib/curation";
 import { MIGRATOR_ABI, TOKEN_ABI, VAULT_ABI } from "../../src/lib/curationAbi";
 import { TestWallet, type PendingTx } from "../wallet";
@@ -18,6 +19,12 @@ import { TestWallet, type PendingTx } from "../wallet";
  *
  * Needs DEMO_FUNDER_KEY (any funded Unichain Sepolia key). A brand-new wallet is created per recording
  * and given a little ETH from it, so the wallet on screen really is fresh.
+ *
+ * The wallet is real MetaMask (DEMO_WALLET=metamask, the default; METAMASK_EXT = the unpacked official
+ * Chrome build, see video/metamask.sh). It is set up off camera from a fresh recovery phrase, and every
+ * connect and transaction is approved in MetaMask's own confirmation window, which is recorded
+ * separately and composited top-right, where Chrome shows an extension's window. DEMO_WALLET=test uses
+ * the injected test wallet from e2e/wallet.ts instead.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,40 +37,81 @@ const durations: Record<string, number> = JSON.parse(readFileSync(join(BUILD, "d
 const GAP = 0.6;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const APP = "http://localhost:5174";
+const MODE = process.env.DEMO_WALLET ?? "metamask";
+/** Where MetaMask's window sits in the film: Chrome puts an extension's window top-right. */
+const POPUP = { x: 1920 - 400 - 24, y: 24, w: 400, h: 640 };
 
-test("record the walkthrough", async ({ page }) => {
+type Recording = { frames: Array<{ file: string; t: number }>; stop: () => Promise<void> };
+
+/** Chrome's screencast of one page, each frame saved with its own timestamp. */
+async function screencast(page: Page, dir: string, size: { w: number; h: number }): Promise<Recording> {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const cdp = await page.context().newCDPSession(page);
+  const frames: Array<{ file: string; t: number }> = [];
+  cdp.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+    const file = `${String(frames.length).padStart(6, "0")}.jpg`;
+    writeFileSync(join(dir, file), Buffer.from(data, "base64"));
+    frames.push({ file, t: metadata.timestamp! });
+    void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+  });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: size.w, maxHeight: size.h, everyNthFrame: 1 });
+  return {
+    frames,
+    stop: async () => {
+      await cdp.send("Page.stopScreencast").catch(() => {});
+      await cdp.detach().catch(() => {});
+    },
+  };
+}
+
+/** What a scene needs from the wallet: approve a connection, approve a transaction. */
+type Wallet = { address: Address; connect: () => Promise<void>; approve: () => Promise<void>; sent: () => number };
+
+test("record the walkthrough", async ({ browser }) => {
   test.setTimeout(20 * 60_000);
   const funder = new TestWallet(process.env.DEMO_FUNDER_KEY as Hex);
-  const wallet = new TestWallet(generatePrivateKey());
-  const fund = await funder.wallet.sendTransaction({ to: wallet.address, value: parseEther("0.0005") });
-  await funder.pub.waitForTransactionReceipt({ hash: fund });
 
   const vaults = await Promise.all((await listVaults()).map(readVault));
   const tight = vaults.find((v) => /Tight/.test(v.name))!;
   const wide = vaults.find((v) => /Wide/.test(v.name))!;
 
-  // ── a person's hand: cursor, click ripple, and a wallet that asks first ──
-  await page.addInitScript(CURSOR);
-  const human = new Human(page);
-  wallet.confirm = async (tx) => human.approve(describe(tx, tight.address, wide.address), wallet.address);
-  await wallet.install(page);
+  const popups: Array<{ dir: string; frames: Array<{ file: string; t: number }>; open: number; close: number }> = [];
+  let page: Page;
+  let human: Human;
+  let wallet: Wallet;
+  let ctx: BrowserContext;
 
-  await page.goto("/#/");
+  if (MODE === "metamask") {
+    // ── real MetaMask, set up off camera ──
+    const mm = await MetaMask.setUp(funder);
+    ctx = mm.ctx;
+    page = mm.app;
+    human = new Human(page);
+    mm.bind(human, popups);
+    wallet = mm;
+  } else {
+    // ── the injected test wallet ──
+    const test = new TestWallet(generatePrivateKey());
+    const fund = await funder.wallet.sendTransaction({ to: test.address, value: parseEther("0.0005") });
+    await funder.pub.waitForTransactionReceipt({ hash: fund });
+    ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, colorScheme: "dark" });
+    page = await ctx.newPage();
+    await page.addInitScript(CURSOR);
+    human = new Human(page);
+    test.confirm = async (tx) => human.approve(describe(tx, tight.address, wide.address), test.address);
+    await test.install(page);
+    wallet = { address: test.address, connect: async () => {}, approve: async () => {}, sent: () => test.sent.length };
+  }
+
+  await page.goto(`${APP}/#/`);
   await page.waitForLoadState("networkidle").catch(() => {});
   await sleep(3_500); // live reads land and entrance animations finish before the first frame
 
   // ── frames ──
-  rmSync(FRAMES, { recursive: true, force: true });
-  mkdirSync(FRAMES, { recursive: true });
-  const cdp = await page.context().newCDPSession(page);
-  const frames: Array<{ file: string; t: number }> = [];
-  cdp.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
-    const file = `${String(frames.length).padStart(6, "0")}.jpg`;
-    writeFileSync(join(FRAMES, file), Buffer.from(data, "base64"));
-    frames.push({ file, t: metadata.timestamp! });
-    void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
-  });
-  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 });
+  const main = await screencast(page, FRAMES, { w: 1920, h: 1080 });
+  const frames = main.frames;
   await sleep(400);
 
   const marks: Array<{ id: string; t: number }> = [];
@@ -134,9 +182,11 @@ test("record the walkthrough", async ({ page }) => {
   await scene("08-connect", async () => {
     await human.scrollTo(section("Your position"), "center");
     await human.click(page.getByRole("button", { name: "Connect wallet" }));
+    await wallet.connect();
     await expect(page.locator(".ws-balance")).toContainText("tUSDC in wallet");
     await sleep(500);
     await human.click(page.getByRole("button", { name: "Get 50,000 tUSDC" }));
+    await wallet.approve();
     await done("Mint 50,000 test tUSDC");
     await expect(page.locator(".ws-balance")).toContainText("50,000.00 tUSDC in wallet");
   });
@@ -145,9 +195,11 @@ test("record the walkthrough", async ({ page }) => {
     await human.type(page.locator(".ws-field input"), "1000");
     await sleep(500);
     await human.click(page.getByRole("button", { name: "Approve tUSDC" }));
+    await wallet.approve();
     await done("Approve tUSDC");
-    await expect(page.locator(".ws-actions .btn-primary")).toHaveText("Deposit");
-    await human.click(page.locator(".ws-actions .btn-primary"));
+    await expect(section("Your position").locator(".ws-actions .btn-primary")).toHaveText("Deposit");
+    await human.click(section("Your position").locator(".ws-actions .btn-primary"));
+    await wallet.approve();
     await done("Deposit");
     await expect(page.locator(".ws-balance")).toContainText(/[1-9][\d,]*\.\d\d tUSDC in this vault/);
   });
@@ -173,6 +225,7 @@ test("record the walkthrough", async ({ page }) => {
     await human.hover(page.locator(".ba-row", { hasText: "In kind" }), 700);
     await sleep(900);
     await human.click(page.getByRole("button", { name: "Exit to tUSDC" }));
+    await wallet.approve();
     await done("Exit to tUSDC");
   });
 
@@ -180,6 +233,7 @@ test("record the walkthrough", async ({ page }) => {
     await human.click(page.getByRole("button", { name: "25%" }));
     await expect(page.locator(".ba-row", { hasText: "In kind" })).toContainText("tWETH");
     await human.click(page.getByRole("button", { name: "Exit in kind" }));
+    await wallet.approve();
     await done("Exit in kind");
   });
 
@@ -187,12 +241,14 @@ test("record the walkthrough", async ({ page }) => {
     await human.click(page.getByRole("button", { name: "Move curator" }));
     await sleep(900);
     await human.click(page.getByRole("button", { name: "Approve the migrator" }));
+    await wallet.approve();
     await done("Approve the migrator");
     const move = page.getByRole("button", { name: /^Move to / });
     await expect(page.locator(".footnote", { hasText: "You would receive" })).toBeVisible({ timeout: 30_000 });
     await human.hover(page.locator(".footnote", { hasText: "You would receive" }), 800);
     await sleep(700);
     await human.click(move);
+    await wallet.approve();
     await done("Move");
     // Walk over to the destination during this scene's fast-forwarded tail, so the next line
     // opens on the Wide vault rather than on a list that is still loading.
@@ -233,19 +289,25 @@ test("record the walkthrough", async ({ page }) => {
   });
 
   await sleep(800);
-  await cdp.send("Page.stopScreencast");
+  await main.stop();
   writeFileSync(join(BUILD, "frames.json"), JSON.stringify(frames));
   writeFileSync(join(BUILD, "marks.json"), JSON.stringify(marks, null, 2));
-  console.log(`recorded ${frames.length} frames over ${marks.length} scenes; wallet ${wallet.address}; ${wallet.sent.length} transactions`);
+  writeFileSync(join(BUILD, "popups.json"), JSON.stringify(popups));
+  console.log(`recorded ${frames.length} frames over ${marks.length} scenes and ${popups.length} wallet windows; ${MODE} wallet ${wallet.address}; ${wallet.sent()} transactions`);
+  await ctx.close();
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Moves, clicks and types at a human pace, with the cursor visible in the recording. */
 class Human {
-  private x = 1300;
-  private y = 640;
-  constructor(private page: Page) {}
+  x: number;
+  y: number;
+  /** canScroll is false on MetaMask's pages: its sandbox refuses scripts, and they never need scrolling. */
+  constructor(private page: Page, x = 1300, y = 640, private canScroll = true) {
+    this.x = x;
+    this.y = y;
+  }
 
   async moveTo(x: number, y: number, ms = 700) {
     const steps = Math.max(14, Math.round(ms / 16));
@@ -265,8 +327,8 @@ class Human {
   private async centre(loc: Locator) {
     await loc.waitFor({ state: "visible", timeout: 60_000 });
     let box = await loc.boundingBox();
-    const vh = this.page.viewportSize()!.height;
-    if (!box || box.y < 60 || box.y + Math.min(box.height, 80) > vh - 40) {
+    const vh = this.page.viewportSize()?.height ?? (await this.page.evaluate(() => window.innerHeight));
+    if (this.canScroll && (!box || box.y < 60 || box.y + Math.min(box.height, 80) > vh - 40)) {
       await this.scrollTo(loc, "center");
       box = await loc.boundingBox();
     }
@@ -394,6 +456,8 @@ function describe(tx: PendingTx, tight: Address, wide: Address) {
 
 /** The cursor, the click ripple and the wallet card's styling, present on every page. */
 const CURSOR = `(() => {
+  // References taken now, before a sandboxed page (MetaMask's LavaMoat) locks its globals down.
+  const document = globalThis.document, addEventListener = globalThis.addEventListener.bind(globalThis), setTimeout = globalThis.setTimeout.bind(globalThis);
   const install = () => {
     if (document.getElementById("__cursor")) return;
     const style = document.createElement("style");
@@ -459,4 +523,192 @@ function closingCard(c: { problem: string; tagline: string; thanks: string }) {
   <div class="tagline">${c.tagline.replace("paid only for beating doing nothing", "<em>paid only for beating doing nothing</em>")}</div>
   <div class="thanks">${c.thanks}</div>
   </div></body></html>`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Real MetaMask, driven through its own screens.
+ *
+ * Headless Chrome never shows MetaMask's pop-up window, but MetaMask serves the same confirmation
+ * screen at its notification.html page. Each request opens that page at the pop-up's size, records it,
+ * and clicks its real Connect or Confirm button; the film composites it where Chrome puts the window.
+ */
+/** Size a page's real window so the page inside it is exactly w×h (the window adds its own chrome). */
+async function fitWindow(ctx: BrowserContext, page: Page, w: number, h: number) {
+  const cdp = await ctx.newCDPSession(page);
+  const { windowId } = await cdp.send("Browser.getWindowForTarget");
+  let [bw, bh] = [w, h + 87];
+  for (let i = 0; i < 4; i++) {
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal", width: bw, height: bh } });
+    await sleep(300);
+    const [iw, ih] = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+    if (iw === w && ih === h) break;
+    bw += w - iw;
+    bh += h - ih;
+  }
+  const [iw, ih] = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+  await cdp.detach().catch(() => {});
+  if (iw !== w || ih !== h) throw new Error(`app window is ${iw}×${ih}, wanted ${w}×${h}`);
+}
+
+class MetaMask implements Wallet {
+  address: Address;
+  private human!: Human;
+  private popups!: Array<{ dir: string; frames: Array<{ file: string; t: number }>; open: number; close: number }>;
+  private count = 0;
+
+  private constructor(readonly ctx: BrowserContext, readonly id: string, readonly app: Page, address: Address) {
+    this.address = address;
+  }
+
+  bind(human: Human, popups: MetaMask["popups"]) {
+    this.human = human;
+    this.popups = popups;
+  }
+
+  sent() {
+    return this.count;
+  }
+
+  /** A fresh wallet from a new recovery phrase, funded, onboarded and on Unichain Sepolia. */
+  static async setUp(funder: TestWallet): Promise<MetaMask> {
+    const ext = process.env.METAMASK_EXT;
+    if (!ext) throw new Error("set METAMASK_EXT to the unpacked MetaMask Chrome build (video/metamask.sh)");
+    const mnemonic = generateMnemonic(english);
+    const password = `Demo-${randomBytes(9).toString("base64url")}`;
+    const address = mnemonicToAccount(mnemonic).address;
+    const fund = await funder.wallet.sendTransaction({ to: address, value: parseEther("0.0005") });
+    await funder.pub.waitForTransactionReceipt({ hash: fund });
+
+    const profile = join(BUILD, "metamask-profile");
+    rmSync(profile, { recursive: true, force: true });
+    const ctx = await chromium.launchPersistentContext(profile, {
+      channel: "chromium",
+      headless: true,
+      // No viewport emulation: tabs in this headless mode share one window, and resizing any tab to
+      // the wallet's size shrank the app's recording with it. The window itself is 1920×1080 inside
+      // (87px of it is window chrome), and each wallet screen opens in a window of its own.
+      viewport: null,
+      colorScheme: "dark",
+      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-size=1920,1167"],
+    });
+    let [sw] = ctx.serviceWorkers();
+    if (!sw) sw = await ctx.waitForEvent("serviceworker");
+    const id = sw.url().split("/")[2];
+    await sleep(2_500);
+    const home = ctx.pages().find((p) => p.url().includes(id)) ?? (await ctx.newPage());
+    if (!home.url().includes(id)) await home.goto(`chrome-extension://${id}/home.html`);
+
+    // Onboarding, importing the new phrase. Usage data collection is switched off.
+    await home.getByText("I have an existing wallet", { exact: true }).click();
+    await home.getByTestId("onboarding-import-with-srp-button").click();
+    await home.getByTestId("srp-input-import__srp-note").click();
+    await home.keyboard.type(mnemonic, { delay: 5 });
+    await home.getByTestId("import-srp-confirm").click();
+    await home.getByTestId("create-password-new-input").fill(password);
+    await home.getByTestId("create-password-confirm-input").fill(password);
+    await home.getByTestId("create-password-terms").click();
+    await home.getByTestId("create-password-submit").click();
+    await home.getByTestId("passkey-maybe-later-button").click();
+    await home.getByTestId("metametrics-checkbox").click();
+    await home.getByTestId("metametrics-i-agree").click();
+    await home.getByTestId("onboarding-complete-done").click();
+    await sleep(2_000);
+
+    const app = await ctx.newPage();
+    await app.addInitScript(CURSOR);
+    await app.goto(`${APP}/#/`);
+    await fitWindow(ctx, app, 1920, 1080);
+    const mm = new MetaMask(ctx, id, app, address);
+
+    // Add Unichain Sepolia through MetaMask's own approval, still off camera.
+    await app.goto(`${APP}/#/`);
+    await app.waitForLoadState("networkidle").catch(() => {});
+    void app.evaluate(() =>
+      (window as any).ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [{
+          chainId: "0x515",
+          chainName: "Unichain Sepolia",
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          rpcUrls: ["https://unichain-sepolia-rpc.publicnode.com"],
+          blockExplorerUrls: ["https://sepolia.uniscan.xyz"],
+        }],
+      })
+    ).catch(() => {});
+    const note = await mm.window("confirm-footer-button");
+    await note.getByTestId("confirm-footer-button").click();
+    await sleep(1_500);
+    await note.close();
+    await home.close();
+    // Headless Chrome stops drawing a tab that isn't in front, and the screencast goes silent with it.
+    await app.bringToFront();
+    expect(await app.evaluate(() => (window as any).ethereum.request({ method: "eth_chainId" }))).toBe("0x515");
+    return mm;
+  }
+
+  /** MetaMask's confirmation screen for the pending request, at its pop-up's size. */
+  private async window(testId: string): Promise<Page> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await sleep(1_200);
+      // Its own window, as Chrome opens an extension's pop-up, so the app's window keeps its size.
+      const cdp = await this.ctx.newCDPSession(this.app);
+      const opened = this.ctx.waitForEvent("page");
+      await cdp.send("Target.createTarget", { url: "about:blank", newWindow: true, width: POPUP.w, height: POPUP.h });
+      const n = await opened;
+      await cdp.detach().catch(() => {});
+      await n.setViewportSize({ width: POPUP.w, height: POPUP.h });
+      await n.addInitScript(CURSOR);
+      await n.goto(`chrome-extension://${this.id}/notification.html`);
+      const ready = await n.getByTestId(testId).waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
+      if (ready) return n;
+      await n.close().catch(() => {});
+    }
+    throw new Error(`MetaMask never showed ${testId}`);
+  }
+
+  connect() {
+    return this.flow("confirm-btn");
+  }
+
+  async approve() {
+    await this.flow("confirm-footer-button");
+    this.count++;
+  }
+
+  /** The hand drifts to the wallet window, presses its button, and comes back to the page. */
+  private async flow(testId: string) {
+    const toward = { x: POPUP.x + 160, y: POPUP.y + 300 };
+    await this.human.moveTo(toward.x, toward.y, 650);
+    const n = await this.window(testId);
+    await sleep(400); // let the screen finish drawing before it appears in the film
+    const k = this.popups.length;
+    const dir = join(BUILD, "popups", String(k));
+    const rec = await screencast(n, dir, { w: POPUP.w, h: POPUP.h });
+    while (rec.frames.length === 0) await sleep(50);
+    const open = Date.now() / 1000;
+    await this.app.evaluate(() => {
+      const c = document.getElementById("__cursor");
+      if (c) c.style.opacity = "0";
+    });
+    const hand = new Human(n, toward.x - POPUP.x, toward.y - POPUP.y, false);
+    await n.mouse.move(hand.x, hand.y);
+    await sleep(900); // reading what is being approved
+    await hand.click(n.getByTestId(testId), 600);
+    await sleep(350);
+    const close = Date.now() / 1000;
+    await rec.stop();
+    this.popups.push({ dir: `popups/${k}`, frames: rec.frames, open, close });
+    await n.close().catch(() => {});
+    await this.app.bringToFront();
+    // Back on the page, where the click was.
+    this.human.x = POPUP.x + hand.x;
+    this.human.y = POPUP.y + hand.y;
+    await this.app.mouse.move(this.human.x, this.human.y);
+    await this.app.evaluate(() => {
+      const c = document.getElementById("__cursor");
+      if (c) c.style.opacity = "1";
+    });
+  }
 }

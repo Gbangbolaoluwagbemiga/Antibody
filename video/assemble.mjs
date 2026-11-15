@@ -10,9 +10,10 @@
  * Writes video/out/antibody-demo-1.0x.mp4 and video/out/antibody-demo.mp4 (the 1.2× export).
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { timeMap } from "./timemap.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const build = join(here, "build");
@@ -25,33 +26,10 @@ const marks = JSON.parse(readFileSync(join(build, "marks.json"), "utf8"));
 const durations = JSON.parse(readFileSync(join(build, "durations.json"), "utf8"));
 const ff = (args) => execFileSync("ffmpeg", ["-y", "-v", "error", ...args], { stdio: "inherit" });
 
-// The film starts at the first scene and ends when the last line (plus a beat) is over.
+// The film starts at the first scene; its clock fast-forwards waits but never a wallet window.
 const t0 = marks[0].t;
-const last = marks[marks.length - 1];
-const end = last.t + durations[last.id] + 2.0;
-
-// ── time map: fast-forward the waiting ──
-// After a scene's line has finished, the rest of the scene is the chain confirming a transaction.
-// An editor would trim it; here the first KEEP seconds play at speed and the remainder plays up to
-// MAX_FF times faster, so nothing is cut (every click still shows) but nobody watches a spinner.
-const KEEP = 0.8;
-const MAX_FF = 6;
-const segments = []; // [realStart, realEnd, rate]
-marks.forEach((m, i) => {
-  const sceneEnd = i + 1 < marks.length ? marks[i + 1].t : end;
-  const spoken = Math.min(sceneEnd, m.t + durations[m.id] + KEEP);
-  segments.push([m.t, spoken, 1]);
-  const rest = sceneEnd - spoken;
-  if (rest > 0) segments.push([spoken, sceneEnd, Math.min(MAX_FF, Math.max(1, rest / 0.6))]);
-});
-const map = (t) => {
-  let out = 0;
-  for (const [a, b, r] of segments) {
-    if (t <= a) break;
-    out += (Math.min(t, b) - a) / r;
-  }
-  return out;
-};
+const popups = existsSync(join(build, "popups.json")) ? JSON.parse(readFileSync(join(build, "popups.json"), "utf8")) : [];
+const { end, map } = timeMap(marks, durations, popups);
 
 // ── picture ──
 const lines = ["ffconcat version 1.0"];
@@ -73,6 +51,42 @@ ff([
   "-vf", "scale=1920:1080:flags=lanczos,fps=30,format=yuv420p",
   "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-movflags", "+faststart", picture,
 ]);
+
+// ── MetaMask's windows, composited where Chrome shows an extension's window ──
+if (popups.length) {
+  const POPUP = { x: 1920 - 400 - 24, y: 24 };
+  const clips = popups.map((pp, k) => {
+    const list = ["ffconcat version 1.0"];
+    const first = Math.max(0, pp.frames.findIndex((f) => f.t >= pp.open) - 1);
+    for (let i = first; i < pp.frames.length; i++) {
+      const a = Math.max(pp.frames[i].t, pp.open);
+      const b = i + 1 < pp.frames.length ? Math.min(pp.frames[i + 1].t, pp.close) : pp.close;
+      if (a >= pp.close) break;
+      const d = map(b) - map(a);
+      if (d > 0) list.push(`file '${pp.dir}/${pp.frames[i].file}'`, `duration ${d.toFixed(4)}`);
+    }
+    list.push(list[list.length - 2]);
+    const spec = join(build, `popup-${k}.ffconcat`);
+    writeFileSync(spec, list.join("\n") + "\n");
+    const clip = join(build, `popup-${k}.mp4`);
+    // A thin frame around the window, as Chrome draws one.
+    ff(["-f", "concat", "-safe", "0", "-i", spec, "-vf", "scale=400:640,pad=402:642:1:1:color=0x3a3f55,fps=30,format=yuv420p",
+      "-c:v", "libx264", "-preset", "medium", "-crf", "16", clip]);
+    return { clip, from: map(pp.open), to: map(pp.close) };
+  });
+  const base = join(build, "picture-base.mp4");
+  renameSync(picture, base);
+  const ins = ["-i", base, ...clips.flatMap((c) => ["-itsoffset", c.from.toFixed(3), "-i", c.clip])];
+  let prev = "0:v";
+  const chain = clips.map((c, k) => {
+    const out = k === clips.length - 1 ? "v" : `p${k}`;
+    const f = `[${prev}][${k + 1}:v]overlay=${POPUP.x - 1}:${POPUP.y - 1}:enable='between(t,${c.from.toFixed(3)},${c.to.toFixed(3)})':eof_action=pass[${out}]`;
+    prev = out;
+    return f;
+  });
+  ff([...ins, "-filter_complex", chain.join(";"), "-map", "[v]", "-c:v", "libx264", "-preset", "slow", "-crf", "17",
+    "-pix_fmt", "yuv420p", "-movflags", "+faststart", picture]);
+}
 
 // ── narration: each clip at its scene's start ──
 const inputs = [];
