@@ -17,8 +17,8 @@ move that price for one transaction can deposit cheap, withdraw dear, or inflate
 the start of the period.** A curator who never touches the book matches it to the wei and earns
 nothing. One who moves liquidity well beats it, and is paid a share of the difference above a
 high-water mark. Each period's result goes into a registry that sets how much capital the vault may
-take, from 0.25× to 10× its base. Good records grow and bad ones shrink, with no vote and no
-admin.
+take, from 0.25× to 10× its base. Good records grow and bad ones shrink, with no vote, and no key
+can edit a score.
 
 **Nothing is valued at spot.** Vault shares, the benchmark and the fee are valued at a truncated
 time-weighted price that the Antibody hook writes once per block, before any swap. The vault refuses
@@ -38,8 +38,15 @@ another as PoolManager claims, in one transaction, with no swap.
 - **Live on Unichain Sepolia.** A hook, three fee-tier pools, a factory, a registry and two vaults
   with different curators, kept trading by bots in `contracts/script/demo/keeper.sh`.
   `scripts/check-bytecode.sh` shows every deployed contract matches this repository byte for byte.
+- **The registry is acting on real results.** Both vaults have settled a period on chain. Each curator
+  trailed its benchmark, so the registry cut its capacity (Tight to 0.91×, Wide to 0.84×). The keeper
+  settles every period as it ends.
 - **Tested on the deployed contracts.** `AntibodyLiveE2E` forks the chain and drives them through
   deposits, exits, migration, an exit sandwich, a curator dump and a full period settling. 9 of 9 pass.
+- **The real app, tested in a browser.** 24 Playwright tests drive the frontend against the live
+  deployment with real transactions: every number on screen is checked against the chain, and
+  deposits, in-kind exits and curator moves are checked to contain no swap. They found five frontend
+  defects, all fixed.
 - **Replayed against a day of real mainnet flow.** 8,262 USDC/WETH swaps, every one with its true
   sender, through real Antibody pools and four $1M vaults. Reported in dollars, losses included:
   [research/backtest](research/backtest/README.md). The replay found two vault defects and one hook
@@ -53,7 +60,45 @@ another as PoolManager claims, in one transaction, with no swap.
 What is new for UHI11, and what is not, is set out in [SUBMISSION.md](SUBMISSION.md).
 
 UHI11 Hookathon · Project `HK-UHI11-1158` · Theme: Active Management & Curation
-Continues UHI10 project `HK-UHI10-1010`; the sections below describe the hook underneath.
+Continues UHI10 project `HK-UHI10-1010`; the sections after the divider describe the hook underneath.
+
+## Live on Unichain Sepolia
+
+| Contract | Address |
+|---|---|
+| AntibodyHook (curation pools) | [`0x760eF767F0222722bC8ac42d44B98Aa67390f0c0`](https://sepolia.uniscan.xyz/address/0x760eF767F0222722bC8ac42d44B98Aa67390f0c0) |
+| AntibodyVaultFactory | [`0x26E0ef17EaC142bcfc90574aE7E15E8C3d387286`](https://sepolia.uniscan.xyz/address/0x26E0ef17EaC142bcfc90574aE7E15E8C3d387286) |
+| CuratorRegistry | [`0xCBDd045a93C9c7C750Fe11FC8A9A05516560B473`](https://sepolia.uniscan.xyz/address/0xCBDd045a93C9c7C750Fe11FC8A9A05516560B473) |
+| AntibodyBenchmark | [`0x3015C420C609bff818542dAE7E1A280C30BeF72f`](https://sepolia.uniscan.xyz/address/0x3015C420C609bff818542dAE7E1A280C30BeF72f) |
+| StrategyMigrator | [`0x4814F024C5ec60D6dbd3187C2798Eac66bFD04fA`](https://sepolia.uniscan.xyz/address/0x4814F024C5ec60D6dbd3187C2798Eac66bFD04fA) |
+| Vault "Tight" (0.05% pool) | [`0xB11BDBB8028Ca02855198ed39B80889f6F5d76ad`](https://sepolia.uniscan.xyz/address/0xB11BDBB8028Ca02855198ed39B80889f6F5d76ad) |
+| Vault "Wide" (0.30% pool) | [`0x230eDbF3Fece24a18759b6A3D568eA5aDdEFDecE`](https://sepolia.uniscan.xyz/address/0x230eDbF3Fece24a18759b6A3D568eA5aDdEFDecE) |
+| UHI10 hook (the anti-MEV demo pools) | [`0x747E6584C01C1BA6f11652f97E2C99F42dD1e0C0`](https://sepolia.uniscan.xyz/address/0x747E6584C01C1BA6f11652f97E2C99F42dD1e0C0) |
+
+`scripts/check-bytecode.sh` compares every one of these with what this repository compiles to.
+
+## Run it
+
+```bash
+# the app: vaults, curators, the hook's live signal (every number read from Unichain Sepolia)
+cd frontend && pnpm install && pnpm dev                     # then open http://localhost:5173/#/vaults
+
+# the contracts
+cd contracts && forge test                                  # 175 tests
+LIVE_E2E=1 forge test --match-contract AntibodyLiveE2E      # 9 tests on a fork of the live deployment
+BACKTEST=1 forge test --match-contract AntibodyBacktest --gas-limit 900000000000   # a day of mainnet flow
+GAS_REPORT=1 forge test --match-contract AntibodyGas --isolate -vv                 # docs/GAS.md
+slither .                                                   # docs/SECURITY.md
+
+# the app in a browser, with real transactions (a funded Unichain Sepolia key)
+cd frontend && E2E_PRIVATE_KEY=0x… pnpm e2e                 # 24 tests
+
+# keep the testnet market alive, and settle periods as they end
+cd contracts && script/demo/keeper.sh                       # keys in .env, see .env.example
+
+# the demo video, recorded live with real MetaMask
+DEMO_FUNDER_KEY=0x… video/make.sh [your-voice.m4a]          # video/README.md
+```
 
 ---
 
@@ -245,7 +290,8 @@ executed there, and the live site reads its state directly from a Unichain RPC r
 snapshot. The contract address is
 [`0x747E6584C01C1BA6f11652f97E2C99F42dD1e0C0`](https://sepolia.uniscan.xyz/address/0x747E6584C01C1BA6f11652f97E2C99F42dD1e0C0#code),
 verified on Uniscan, and `scripts/check-bytecode.sh` proves this repository compiles to exactly the
-bytecode running at it.
+bytecode running at it. The UHI11 curation layer (its hook, three pools, factory, registry, benchmark,
+migrator and both vaults) is deployed there too, and the same script checks each of those contracts.
 
 Stated precisely, because the difference matters: this is a **deployment on Unichain**, not a
 dependency on a Unichain-only capability. The hook uses no Unichain-specific opcode, precompile or
@@ -287,24 +333,32 @@ signal and stops there — no router integration is claimed, because none was bu
 
 ```
 contracts/
-  src/AntibodyHook.sol              the hook
-  src/libraries/BaselineMath.sol    EWMA + deviation band, no division, no sqrt
-  src/interfaces/IAntibodySignal.sol
-  test/                             83 tests
-  script/                           deploy, calibrate, attack, inspect
+  src/AntibodyHook.sol              the hook: price record, baselines, sandwich signals, dynamic fee
+  src/AntibodyVault.sol             ERC-4626 curated vault, valued at the price record
+  src/AntibodyBenchmark.sol         the passive benchmark: the vault's positions, frozen per period
+  src/CuratorRegistry.sol           settled results → decaying score → capacity
+  src/AntibodyVaultFactory.sol      opens vaults from verified code only
+  src/StrategyMigrator.sol          move between curators as PoolManager claims, no swap
+  src/libraries/                    BaselineMath (EWMA, band), PositionValue (to the wei), AntibodyFlags
+  test/                             175 tests, plus the opt-in live, backtest and gas suites
+  script/                           deploy, open vaults, keeper (flow, arbitrage, curate, settle)
 frontend/
-  src/components/BaselineChart.tsx  the threshold, as the pool learned it
-  src/lib/chain.ts                  reads BaselineUpdated / ToxicFlowDetected from chain
-```
-
-```bash
-cd contracts && forge test
-cd frontend  && pnpm install && pnpm dev
+  src/pages/                        Vaults, VaultDetail, Overview, Try it, Attack, How, Verify
+  e2e/                              browser tests against the live chain; e2e/demo records the video
+research/                           mainnet sandwich scans, precision fixtures, backtest (one real day)
+docs/                               GAS.md, SECURITY.md, slither-report.json
+video/                              the demo and pitch video pipelines (script, voice, assembly)
+scripts/check-bytecode.sh           every deployed contract against this repository
 ```
 
 ## Demo
 
-The page plots the deployed pool's own history, decoded from `BaselineUpdated` and
+**Curated vaults** (`#/vaults`): the curators ranked by their record, each vault's value against its
+benchmark, its positions, the price guard on every pool, and the period. With a wallet you can mint
+test tUSDC, deposit, exit to tUSDC with a floor, exit in kind, move to another curator, and settle a
+finished period, all on Unichain Sepolia.
+
+**The hook** (`#/`, `#/try`, `#/attack`): the page plots the deployed pool's own history, decoded from `BaselineUpdated` and
 `ToxicFlowDetected` logs — a bundled snapshot paints instantly, then it refreshes live from
 Unichain Sepolia. Three things it shows that copy alone cannot:
 
@@ -463,9 +517,12 @@ The unit suite proves the hook behaves correctly in situations I constructed. Th
 assurance that failed twice here — the calibration-contamination bug and the Sybil donor hole both
 survived a passing suite, because no test I wrote happened to build the shape that exposed them.
 
-So six properties are asserted under stateful fuzzing instead: **128 runs, 8,192 random calls each**,
-across four pools and six actors performing swaps, sandwiches, round trips and elapsed time in
-orderings nobody designed.
+So properties are asserted under stateful fuzzing instead: **128 runs, 8,192 random calls each** by
+default, across four pools and six actors performing swaps, sandwiches, round trips and elapsed time
+in orderings nobody designed. The six below are the hook's; the vault adds five more (shares are
+always backed, nobody is diluted by another's entry or exit, fees are earned and never overcharged,
+the vault holds no loose tokens, the range list stays bounded). All eleven, and the twelve fuzz tests,
+also pass at ten times the default depth: about 1.8 million random calls ([docs/SECURITY.md](docs/SECURITY.md)).
 
 | property | why it matters |
 |---|---|
@@ -481,6 +538,23 @@ all six vacuously, so the suite also asserts afterwards that each run actually c
 and round trips.
 
 ## Known limitations
+
+### The vaults
+
+- **The benchmark is the vault's own frozen positions,** not holding. It measures whether a curator's
+  moves beat leaving the book alone. The backtest shows both numbers: an active strategy beat its book
+  while losing to holding on a falling day.
+- **The first period's benchmark is the deposit held idle,** so choosing to provide liquidity at all
+  counts as that period's edge.
+- **The benchmark assumes the vault's capital did not change the fees** in pools it left.
+- **The price record lags.** After a genuine move of more than 1%, the vault refuses to act for up to
+  one averaging window. That is the cost of never trading at a pushed price.
+- **A curator moving size must trade in ordinary-sized pieces,** because vault swaps go through the
+  same hook as everyone's.
+- **Not audited.** What each role can do, and what static analysis found, is in
+  [docs/SECURITY.md](docs/SECURITY.md).
+
+### The hook
 
 - The statistical detector can be **desensitised** by an attacker who repeatedly trades large sizes,
   dragging the band wider. It does not defeat sandwich detection — the structural signals consult no
