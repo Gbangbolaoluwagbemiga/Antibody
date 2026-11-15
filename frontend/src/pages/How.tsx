@@ -90,18 +90,18 @@ export function How() {
           <div className="tiles" style={{ margin: "18px 0 0" }}>
             <div className="tile">
               <div className="label">Hookless swap</div>
-              <div className="value">44,061</div>
-              <div className="note">gas, same pool shape</div>
+              <div className="value">126,746</div>
+              <div className="note">gas, same pool, each swap its own transaction</div>
             </div>
             <div className="tile">
               <div className="label">Antibody swap</div>
-              <div className="value">78,729</div>
-              <div className="note">gas, three SSTOREs</div>
+              <div className="value">167,511</div>
+              <div className="note">gas; 166,842 median across 60 real swaps on chain</div>
             </div>
             <div className="tile">
               <div className="label">Overhead</div>
-              <div className="value">34,668</div>
-              <div className="note">paid by honest flow too — quoted, not hidden</div>
+              <div className="value">+32%</div>
+              <div className="note">40,765 gas, paid by honest flow too — quoted, not hidden</div>
             </div>
           </div>
         </section>

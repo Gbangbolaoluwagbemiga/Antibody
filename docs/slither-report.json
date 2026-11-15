@@ -1,0 +1,462 @@
+{
+ "tool": "slither 0.11.4",
+ "detectors_run": 100,
+ "contracts_analyzed": 59,
+ "results": [
+  {
+   "check": "encode-packed-collision",
+   "impact": "High",
+   "confidence": "High",
+   "location": "src/AntibodyVaultFactory.sol#L65",
+   "description": "AntibodyVaultFactory._deploy(bytes,AntibodyVaultFactory.VaultParams) (src/AntibodyVaultFactory.sol#65-84) calls abi.encodePacked() with multiple dynamic arguments:\n\t- init = abi.encodePacked(vaultCode,abi.encode(config,p.pools,p.name,p.symbol)) (src/AntibodyVaultFactory.sol#78)"
+  },
+  {
+   "check": "divide-before-multiply",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L388",
+   "description": "AntibodyVault.crystallize() (src/AntibodyVault.sol#388-418) performs a multiplication on the result of a division:\n\t- aboveMark = (uint256(cumulativeExcessPerShare - highWaterMark) * supply) / uint256(PER_SHARE) (src/AntibodyVault.sol#401)\n\t- feeAssets = (aboveMark * performanceFeeBps) / 10_000 (src/AntibodyVault.sol#402)"
+  },
+  {
+   "check": "incorrect-equality",
+   "impact": "Medium",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L614",
+   "description": "AntibodyHook._immunitySurcharge(address,uint24) (src/AntibodyHook.sol#614-627) uses a dangerous strict equality:\n\t- im.confirmedExits == 0 (src/AntibodyHook.sol#616)"
+  },
+  {
+   "check": "incorrect-equality",
+   "impact": "Medium",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L439",
+   "description": "AntibodyHook._assess(PoolId,address,bool,uint256,uint24) (src/AntibodyHook.sol#439-576) uses a dangerous strict equality:\n\t- pl.lastBlock == uint32(block.number) && pl.runZeroForOne != zeroForOne && pl.runVictim != address(0) && pl.runVictim != trader (src/AntibodyHook.sol#517-518)"
+  },
+  {
+   "check": "incorrect-equality",
+   "impact": "Medium",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L439",
+   "description": "AntibodyHook._assess(PoolId,address,bool,uint256,uint24) (src/AntibodyHook.sol#439-576) uses a dangerous strict equality:\n\t- tr.lastBlock == uint32(block.number) && tr.lastZeroForOne != zeroForOne && pl.lastBlock == uint32(block.number) && pl.runVictim != address(0) && pl.runVictim != trader && pl.runZeroForOne == tr.lastZeroForOne (src/AntibodyHook.sol#472-474)"
+  },
+  {
+   "check": "incorrect-equality",
+   "impact": "Medium",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L781",
+   "description": "AntibodyVault._swapExactIn(PoolKey,bool,uint256,int24) (src/AntibodyVault.sol#781-799) uses a dangerous strict equality:\n\t- amountIn == 0 (src/AntibodyVault.sol#785)"
+  },
+  {
+   "check": "incorrect-equality",
+   "impact": "Medium",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L338",
+   "description": "AntibodyVault.maxMint(address) (src/AntibodyVault.sol#338-341) uses a dangerous strict equality:\n\t- assets == type()(uint256).max (src/AntibodyVault.sol#340)"
+  },
+  {
+   "check": "incorrect-equality",
+   "impact": "Medium",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L614",
+   "description": "AntibodyVault._burnFor(uint256,address) (src/AntibodyVault.sol#614-622) uses a dangerous strict equality:\n\t- shares == 0 || shares > balanceOf(owner) (src/AntibodyVault.sol#615)"
+  },
+  {
+   "check": "reentrancy-no-eth",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L388",
+   "description": "Reentrancy in AntibodyVault.crystallize() (src/AntibodyVault.sol#388-418):\n\tExternal calls:\n\t- registry.report((excess * 10_000) / int256(benchmarkNav)) (src/AntibodyVault.sol#414)\n\t- _startEpoch() (src/AntibodyVault.sol#417)\n\t\t- poolManager.unlock(abi.encode(Callback.Rebalance,abi.encode(dust))) (src/AntibodyVault.sol#453)\n\tState variables written after the call(s):\n\t- _startEpoch() (src/AntibodyVault.sol#417)\n\t\t- delete _book (src/AntibodyVault.sol#460)\n\t\t- _book.push(book[i]) (src/AntibodyVault.sol#465)\n\tAntibodyVault._book (src/AntibodyVault.sol#202) can be used in cross function reentrancies:\n\t- AntibodyVault._removable(PoolKey,AntibodyVault.Action) (src/AntibodyVault.sol#426-437)\n\t- AntibodyVault._scaleBook(uint256,uint256) (src/AntibodyVault.sol#474-480)\n\t- AntibodyVault.benchmarkAssets() (src/AntibodyVault.sol#282-286)\n\t- AntibodyVault.bookAt(uint256) (src/AntibodyVault.sol#292-294)\n\t- AntibodyVault.bookLength() (src/AntibodyVault.sol#288-290)\n\t- _startEpoch() (src/AntibodyVault.sol#417)\n\t\t- bookIdle0 = i0 + u0 (src/AntibodyVault.sol#468)\n\tAntibodyVault.bookIdle0 (src/AntibodyVault.sol#203) can be used in cross function reentrancies:\n\t- AntibodyVault._scaleBook(uint256,uint256) (src/AntibodyVault.sol#474-480)\n\t- AntibodyVault.benchmarkAssets() (src/AntibodyVault.sol#282-286)\n\t- AntibodyVault.bookIdle0 (src/AntibodyVault.sol#203)\n\t- _startEpoch() (src/AntibodyVault.sol#417)\n\t\t- bookIdle1 = i1 + u1 (src/AntibodyVault.sol#469)\n\tAntibodyVault.bookIdle1 (src/AntibodyVault.sol#204) can be used in cross function reentrancies:\n\t- AntibodyVault._scaleBook(uint256,uint256) (src/AntibodyVault.sol#474-480)\n\t- AntibodyVault.benchmarkAssets() (src/AntibodyVault.sol#282-286)\n\t- AntibodyVault.bookIdle1 (src/AntibodyVault.sol#204)\n\t- _startEpoch() (src/AntibodyVault.sol#417)\n\t\t- epochStart = uint64(block.timestamp) (src/AntibodyVault.sol#470)\n\tAntibodyVault.epochStart (src/AntibodyVault.sol#205) can be used in cross function reentrancies:\n\t- AntibodyVault.constructor(AntibodyVault.Config,PoolKey[],string,string) (src/AntibodyVault.sol#222-254)\n\t- AntibodyVault.epochStart (src/AntibodyVault.sol#205)"
+  },
+  {
+   "check": "reentrancy-no-eth",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L459",
+   "description": "Reentrancy in AntibodyVault._startEpoch() (src/AntibodyVault.sol#459-471):\n\tExternal calls:\n\t- _sweepDust() (src/AntibodyVault.sol#461)\n\t\t- poolManager.unlock(abi.encode(Callback.Rebalance,abi.encode(dust))) (src/AntibodyVault.sol#453)\n\tState variables written after the call(s):\n\t- _book.push(book[i]) (src/AntibodyVault.sol#465)\n\tAntibodyVault._book (src/AntibodyVault.sol#202) can be used in cross function reentrancies:\n\t- AntibodyVault._removable(PoolKey,AntibodyVault.Action) (src/AntibodyVault.sol#426-437)\n\t- AntibodyVault._scaleBook(uint256,uint256) (src/AntibodyVault.sol#474-480)\n\t- AntibodyVault.benchmarkAssets() (src/AntibodyVault.sol#282-286)\n\t- AntibodyVault.bookAt(uint256) (src/AntibodyVault.sol#292-294)\n\t- AntibodyVault.bookLength() (src/AntibodyVault.sol#288-290)"
+  },
+  {
+   "check": "reentrancy-no-eth",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L653",
+   "description": "Reentrancy in AntibodyVault._runActions(AntibodyVault.Action[]) (src/AntibodyVault.sol#653-669):\n\tExternal calls:\n\t- _swapExactIn(key,a.zeroForOne,a.amountIn,recordTick) (src/AntibodyVault.sol#661)\n\t\t- d = poolManager.swap(key,SwapParams(zeroForOne,- int256(amountIn),TickMath.getSqrtPriceAtTick(limitTick)),) (src/AntibodyVault.sol#793-795)\n\t- poolManager.modifyLiquidity(key,ModifyLiquidityParams(a.tickLower,a.tickUpper,delta,bytes32(0)),) (src/AntibodyVault.sol#664)\n\tState variables written after the call(s):\n\t- _track(a.pool,a.tickLower,a.tickUpper) (src/AntibodyVault.sol#665)\n\t\t- _ranges.push(Range(pool,tickLower,tickUpper)) (src/AntibodyVault.sol#828)\n\tAntibodyVault._ranges (src/AntibodyVault.sol#198) can be used in cross function reentrancies:\n\t- AntibodyVault._rangesAsHoldings() (src/AntibodyVault.sol#482-490)\n\t- AntibodyVault._slice(uint256,uint256) (src/AntibodyVault.sol#707-719)\n\t- AntibodyVault._track(uint8,int24,int24) (src/AntibodyVault.sol#822-829)\n\t- AntibodyVault._untrackIfEmpty(PoolKey,uint8,int24,int24) (src/AntibodyVault.sol#835-846)\n\t- AntibodyVault.rangeAt(uint256) (src/AntibodyVault.sol#313-315)\n\t- AntibodyVault.rangeCount() (src/AntibodyVault.sol#309-311)\n\t- _untrackIfEmpty(key,a.pool,a.tickLower,a.tickUpper) (src/AntibodyVault.sol#666)\n\t\t- _ranges[i] = _ranges[_ranges.length - 1] (src/AntibodyVault.sol#841)\n\t\t- _ranges.pop() (src/AntibodyVault.sol#842)\n\tAntibodyVault._ranges (src/AntibodyVault.sol#198) can be used in cross function reentrancies:\n\t- AntibodyVault._rangesAsHoldings() (src/AntibodyVault.sol#482-490)\n\t- AntibodyVault._slice(uint256,uint256) (src/AntibodyVault.sol#707-719)\n\t- AntibodyVault._track(uint8,int24,int24) (src/AntibodyVault.sol#822-829)\n\t- AntibodyVault._untrackIfEmpty(PoolKey,uint8,int24,int24) (src/AntibodyVault.sol#835-846)\n\t- AntibodyVault.rangeAt(uint256) (src/AntibodyVault.sol#313-315)\n\t- AntibodyVault.rangeCount() (src/AntibodyVault.sol#309-311)"
+  },
+  {
+   "check": "uninitialized-local",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L399",
+   "description": "AntibodyVault.crystallize().feeAssets (src/AntibodyVault.sol#399) is a local variable never initialized"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L337",
+   "description": "AntibodyHook._observe(PoolId,SwapParams) (src/AntibodyHook.sol#337-359) ignores return value by (sqrtPriceX96,tickBefore,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#340)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L653",
+   "description": "AntibodyVault._runActions(AntibodyVault.Action[]) (src/AntibodyVault.sol#653-669) ignores return value by poolManager.modifyLiquidity(key,ModifyLiquidityParams(a.tickLower,a.tickUpper,delta,bytes32(0)),) (src/AntibodyVault.sol#664)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L605",
+   "description": "AntibodyVault._conservativeValue(uint256,uint256) (src/AntibodyVault.sol#605-611) ignores return value by (sqrtSpot,None,None,None) = poolManager.getSlot0(_pools[0].toId()) (src/AntibodyVault.sol#607)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L440",
+   "description": "AntibodyVault._sweepDust() (src/AntibodyVault.sol#440-454) ignores return value by poolManager.unlock(abi.encode(Callback.Rebalance,abi.encode(dust))) (src/AntibodyVault.sol#453)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L426",
+   "description": "AntibodyVault._removable(PoolKey,AntibodyVault.Action) (src/AntibodyVault.sol#426-437) ignores return value by (held,None,None) = poolManager.getPositionInfo(key.toId(),address(this),a.tickLower,a.tickUpper,bytes32(0)) (src/AntibodyVault.sol#427)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L752",
+   "description": "AntibodyHook.quote(PoolId,address,bool,uint256) (src/AntibodyHook.sol#752-765) ignores return value by (sqrtPriceX96,None,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#757)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L297",
+   "description": "AntibodyVault.priceRecordTick() (src/AntibodyVault.sol#297-307) ignores return value by (None,truncated) = hook.observe(ago,_pools[0].toId()) (src/AntibodyVault.sol#300)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L521",
+   "description": "AntibodyVault.withdraw(uint256,address,address) (src/AntibodyVault.sol#521-533) ignores return value by poolManager.unlock(abi.encode(Callback.PayIdle,abi.encode(receiver,assets))) (src/AntibodyVault.sol#531)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L384",
+   "description": "AntibodyHook._afterSwap(address,PoolKey,SwapParams,BalanceDelta,bytes) (src/AntibodyHook.sol#384-431) ignores return value by (None,tickAfter,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#394)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L775",
+   "description": "AntibodyHook.observe(uint32[],PoolId) (src/AntibodyHook.sol#775-785) ignores return value by observationsById[poolId].observe(uint32(block.timestamp),secondsAgos,tick,s.index,s.cardinality,MAX_ABS_TICK_DELTA) (src/AntibodyHook.sol#782-784)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L440",
+   "description": "AntibodyVault._sweepDust() (src/AntibodyVault.sol#440-454) ignores return value by (held,None,None) = poolManager.getPositionInfo(_pools[r.pool].toId(),address(this),r.tickLower,r.tickUpper,bytes32(0)) (src/AntibodyVault.sol#445-446)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/StrategyMigrator.sol#L40",
+   "description": "StrategyMigrator.migrate(AntibodyVault,AntibodyVault,uint256,uint256) (src/StrategyMigrator.sol#40-59) ignores return value by poolManager.approve(address(to),from.currency1().toId(),amount1) (src/StrategyMigrator.sol#54)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L584",
+   "description": "AntibodyVault.depositInKind(uint256,uint256,address) (src/AntibodyVault.sol#584-603) ignores return value by poolManager.transferFrom(msg.sender,address(this),currency0.toId(),amount0) (src/AntibodyVault.sol#595)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L724",
+   "description": "AntibodyVault._sliceRange(AntibodyVault.Range,uint256,uint256) (src/AntibodyVault.sol#724-738) ignores return value by (liquidity,None,None) = poolManager.getPositionInfo(key.toId(),address(this),r.tickLower,r.tickUpper,bytes32(0)) (src/AntibodyVault.sol#726-727)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L775",
+   "description": "AntibodyHook.observe(uint32[],PoolId) (src/AntibodyHook.sol#775-785) ignores return value by (None,tick,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#781)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L835",
+   "description": "AntibodyVault._untrackIfEmpty(PoolKey,uint8,int24,int24) (src/AntibodyVault.sol#835-846) ignores return value by (left,None,None) = poolManager.getPositionInfo(key.toId(),address(this),tickLower,tickUpper,bytes32(0)) (src/AntibodyVault.sol#836)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/StrategyMigrator.sol#L40",
+   "description": "StrategyMigrator.migrate(AntibodyVault,AntibodyVault,uint256,uint256) (src/StrategyMigrator.sol#40-59) ignores return value by poolManager.approve(address(to),from.currency0().toId(),amount0) (src/StrategyMigrator.sol#53)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/StrategyMigrator.sol#L61",
+   "description": "StrategyMigrator._enrolled(address) (src/StrategyMigrator.sol#61-63) ignores return value by (None,None,None,None,None,enrolled) = registry.records(vault) (src/StrategyMigrator.sol#62)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L369",
+   "description": "AntibodyVault.rebalance(AntibodyVault.Action[]) (src/AntibodyVault.sol#369-379) ignores return value by poolManager.unlock(abi.encode(Callback.Rebalance,abi.encode(actions))) (src/AntibodyVault.sol#374)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L584",
+   "description": "AntibodyVault.depositInKind(uint256,uint256,address) (src/AntibodyVault.sol#584-603) ignores return value by poolManager.transferFrom(msg.sender,address(this),currency1.toId(),amount1) (src/AntibodyVault.sol#596)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L353",
+   "description": "AntibodyVault._deposit(address,address,uint256,uint256) (src/AntibodyVault.sol#353-363) ignores return value by poolManager.unlock(abi.encode(Callback.Deposit,abi.encode(assets))) (src/AntibodyVault.sol#358)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L806",
+   "description": "AntibodyVault._requireCalmPrice() (src/AntibodyVault.sol#806-813) ignores return value by (None,spot,None,None) = poolManager.getSlot0(_pools[i].toId()) (src/AntibodyVault.sol#809)"
+  },
+  {
+   "check": "calls-loop",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L653",
+   "description": "AntibodyVault._runActions(AntibodyVault.Action[]) (src/AntibodyVault.sol#653-669) has external calls inside a loop: poolManager.modifyLiquidity(key,ModifyLiquidityParams(a.tickLower,a.tickUpper,delta,bytes32(0)),) (src/AntibodyVault.sol#664)\n\tCalls stack containing the loop:\n\t\tAntibodyVault.unlockCallback(bytes)"
+  },
+  {
+   "check": "calls-loop",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L781",
+   "description": "AntibodyVault._swapExactIn(PoolKey,bool,uint256,int24) (src/AntibodyVault.sol#781-799) has external calls inside a loop: d = poolManager.swap(key,SwapParams(zeroForOne,- int256(amountIn),TickMath.getSqrtPriceAtTick(limitTick)),) (src/AntibodyVault.sol#793-795)\n\tCalls stack containing the loop:\n\t\tAntibodyVault.unlockCallback(bytes)\n\t\tAntibodyVault._runActions(AntibodyVault.Action[])"
+  },
+  {
+   "check": "calls-loop",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L724",
+   "description": "AntibodyVault._sliceRange(AntibodyVault.Range,uint256,uint256) (src/AntibodyVault.sol#724-738) has external calls inside a loop: (callerDelta,fees) = poolManager.modifyLiquidity(key,ModifyLiquidityParams(r.tickLower,r.tickUpper,- int256(slice),bytes32(0)),) (src/AntibodyVault.sol#731-733)\n\tCalls stack containing the loop:\n\t\tAntibodyVault.unlockCallback(bytes)\n\t\tAntibodyVault._exit(bytes)\n\t\tAntibodyVault._slice(uint256,uint256)"
+  },
+  {
+   "check": "reentrancy-benign",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L459",
+   "description": "Reentrancy in AntibodyVault._startEpoch() (src/AntibodyVault.sol#459-471):\n\tExternal calls:\n\t- _sweepDust() (src/AntibodyVault.sol#461)\n\t\t- poolManager.unlock(abi.encode(Callback.Rebalance,abi.encode(dust))) (src/AntibodyVault.sol#453)\n\tState variables written after the call(s):\n\t- bookIdle0 = i0 + u0 (src/AntibodyVault.sol#468)\n\t- bookIdle1 = i1 + u1 (src/AntibodyVault.sol#469)\n\t- epochStart = uint64(block.timestamp) (src/AntibodyVault.sol#470)"
+  },
+  {
+   "check": "reentrancy-events",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyVaultFactory.sol#L58",
+   "description": "Reentrancy in AntibodyVaultFactory.createVault(bytes,AntibodyVaultFactory.VaultParams) (src/AntibodyVaultFactory.sol#58-63):\n\tExternal calls:\n\t- registry.enroll(vault,msg.sender,p.baseCapacity) (src/AntibodyVaultFactory.sol#61)\n\tEvent emitted after the call(s):\n\t- VaultCreated(vault,msg.sender,p.baseCapacity) (src/AntibodyVaultFactory.sol#62)"
+  },
+  {
+   "check": "reentrancy-events",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/StrategyMigrator.sol#L40",
+   "description": "Reentrancy in StrategyMigrator.migrate(AntibodyVault,AntibodyVault,uint256,uint256) (src/StrategyMigrator.sol#40-59):\n\tExternal calls:\n\t- (amount0,amount1) = from.redeemInKindAsClaims(shares,address(this),msg.sender) (src/StrategyMigrator.sol#51)\n\t- poolManager.approve(address(to),from.currency0().toId(),amount0) (src/StrategyMigrator.sol#53)\n\t- poolManager.approve(address(to),from.currency1().toId(),amount1) (src/StrategyMigrator.sol#54)\n\t- received = to.depositInKind(amount0,amount1,msg.sender) (src/StrategyMigrator.sol#55)\n\tEvent emitted after the call(s):\n\t- Migrated(msg.sender,address(from),address(to),shares,received) (src/StrategyMigrator.sol#58)"
+  },
+  {
+   "check": "timestamp",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L388",
+   "description": "AntibodyVault.crystallize() (src/AntibodyVault.sol#388-418) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- block.timestamp < uint256(epochStart) + epochLength (src/AntibodyVault.sol#389)"
+  },
+  {
+   "check": "timestamp",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/CuratorRegistry.sol#L97",
+   "description": "CuratorRegistry.multiplierBps(address) (src/CuratorRegistry.sol#97-102) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- m < MIN_MULTIPLIER_BPS (src/CuratorRegistry.sol#99)\n\t- m > MAX_MULTIPLIER_BPS (src/CuratorRegistry.sol#100)"
+  },
+  {
+   "check": "timestamp",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L791",
+   "description": "AntibodyHook.increaseObservationCardinalityNext(uint16,PoolId) (src/AntibodyHook.sol#791-798) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- old != updated (src/AntibodyHook.sol#797)"
+  },
+  {
+   "check": "assembly",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L914",
+   "description": "AntibodyHook._getTransientTick(PoolId) (src/AntibodyHook.sol#914-919) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#916-918)"
+  },
+  {
+   "check": "assembly",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L872",
+   "description": "AntibodyHook._getTransientRatio(PoolId) (src/AntibodyHook.sol#872-877) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#874-876)"
+  },
+  {
+   "check": "assembly",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L865",
+   "description": "AntibodyHook._setTransientRatio(PoolId,uint256) (src/AntibodyHook.sol#865-870) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#867-869)"
+  },
+  {
+   "check": "assembly",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyVaultFactory.sol#L65",
+   "description": "AntibodyVaultFactory._deploy(bytes,AntibodyVaultFactory.VaultParams) (src/AntibodyVaultFactory.sol#65-84) uses assembly\n\t- INLINE ASM (src/AntibodyVaultFactory.sol#79-81)"
+  },
+  {
+   "check": "assembly",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L440",
+   "description": "AntibodyVault._sweepDust() (src/AntibodyVault.sol#440-454) uses assembly\n\t- INLINE ASM (src/AntibodyVault.sol#450-452)"
+  },
+  {
+   "check": "assembly",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L900",
+   "description": "AntibodyHook._getTransientSignal(PoolId) (src/AntibodyHook.sol#900-905) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#902-904)"
+  },
+  {
+   "check": "assembly",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L907",
+   "description": "AntibodyHook._setTransientTick(PoolId,int24) (src/AntibodyHook.sol#907-912) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#909-911)"
+  },
+  {
+   "check": "assembly",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L893",
+   "description": "AntibodyHook._setTransientSignal(PoolId,uint8) (src/AntibodyHook.sol#893-898) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#895-897)"
+  },
+  {
+   "check": "naming-convention",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L812",
+   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._minSamples (src/AntibodyHook.sol#812) is not in mixedCase"
+  },
+  {
+   "check": "naming-convention",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L812",
+   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._baseFee (src/AntibodyHook.sol#812) is not in mixedCase"
+  },
+  {
+   "check": "naming-convention",
+   "impact": "Informational",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L812",
+   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._k (src/AntibodyHook.sol#812) is not in mixedCase"
+  },
+  {
+   "check": "too-many-digits",
+   "impact": "Informational",
+   "confidence": "Medium",
+   "location": "src/libraries/BaselineMath.sol#L21",
+   "description": "BaselineMath.slitherConstructorConstantVariables() (src/libraries/BaselineMath.sol#21-162) uses literals with too many digits:\n\t- Q96 = 0x1000000000000000000000000 (src/libraries/BaselineMath.sol#144)"
+  },
+  {
+   "check": "too-many-digits",
+   "impact": "Informational",
+   "confidence": "Medium",
+   "location": "src/AntibodyVault.sol#L76",
+   "description": "AntibodyVault.slitherConstructorConstantVariables() (src/AntibodyVault.sol#76-862) uses literals with too many digits:\n\t- Q96 = 0x1000000000000000000000000 (src/AntibodyVault.sol#176)"
+  },
+  {
+   "check": "too-many-digits",
+   "impact": "Informational",
+   "confidence": "Medium",
+   "location": "src/AntibodyBenchmark.sol#L32",
+   "description": "AntibodyBenchmark.slitherConstructorConstantVariables() (src/AntibodyBenchmark.sol#32-97) uses literals with too many digits:\n\t- Q128 = 0x100000000000000000000000000000000 (src/AntibodyBenchmark.sol#46)"
+  },
+  {
+   "check": "too-many-digits",
+   "impact": "Informational",
+   "confidence": "Medium",
+   "location": "src/libraries/PositionValue.sol#L29",
+   "description": "PositionValue.slitherConstructorConstantVariables() (src/libraries/PositionValue.sol#29-80) uses literals with too many digits:\n\t- Q96 = 0x1000000000000000000000000 (src/libraries/PositionValue.sol#32)"
+  },
+  {
+   "check": "too-many-digits",
+   "impact": "Informational",
+   "confidence": "Medium",
+   "location": "src/libraries/PositionValue.sol#L29",
+   "description": "PositionValue.slitherConstructorConstantVariables() (src/libraries/PositionValue.sol#29-80) uses literals with too many digits:\n\t- Q128 = 0x100000000000000000000000000000000 (src/libraries/PositionValue.sol#33)"
+  },
+  {
+   "check": "cache-array-length",
+   "impact": "Optimization",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L484",
+   "description": "Loop condition i < _ranges.length (src/AntibodyVault.sol#484) should use cached array length instead of referencing `length` member of the storage array."
+  },
+  {
+   "check": "cache-array-length",
+   "impact": "Optimization",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L823",
+   "description": "Loop condition i < _ranges.length (src/AntibodyVault.sol#823) should use cached array length instead of referencing `length` member of the storage array."
+  },
+  {
+   "check": "cache-array-length",
+   "impact": "Optimization",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L430",
+   "description": "Loop condition i < _book.length (src/AntibodyVault.sol#430) should use cached array length instead of referencing `length` member of the storage array."
+  },
+  {
+   "check": "cache-array-length",
+   "impact": "Optimization",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L475",
+   "description": "Loop condition i < _book.length (src/AntibodyVault.sol#475) should use cached array length instead of referencing `length` member of the storage array."
+  },
+  {
+   "check": "cache-array-length",
+   "impact": "Optimization",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L808",
+   "description": "Loop condition i < _pools.length (src/AntibodyVault.sol#808) should use cached array length instead of referencing `length` member of the storage array."
+  },
+  {
+   "check": "cache-array-length",
+   "impact": "Optimization",
+   "confidence": "High",
+   "location": "src/AntibodyVault.sol#L443",
+   "description": "Loop condition i < _ranges.length (src/AntibodyVault.sol#443) should use cached array length instead of referencing `length` member of the storage array."
+  }
+ ]
+}

@@ -223,14 +223,21 @@ or a specific Orbitwork mistake.
 
 ### Measured cost
 
+Each swap measured as its own transaction with cold storage (`AntibodyGas`, run with `--isolate`),
+against the same swap through a pool with no hook:
+
 | | Gas |
 |---|---|
-| Hookless swap, same pool shape | 44,061 |
-| Antibody swap | 81,339 |
-| **Overhead** | **38,805** |
+| Hookless swap, same pool shape | 126,746 |
+| Antibody swap, first in its block | 167,511 |
+| **Overhead** | **40,765 (+32%)** |
 
-Three SSTOREs per swap — baseline, trader record, pool record — is the floor for cross-transaction
-detection, since transient storage cannot span a sandwich's three transactions. This is a real,
+The UHI10 figure (38,805 over 44,061) came from one warm test transaction, which understates both
+sides; the numbers above are what a real transaction pays, and 60 real swaps on Unichain Sepolia agree
+(median 166,842). Every vault operation is in [docs/GAS.md](docs/GAS.md).
+
+Storage writes per swap (the baseline, the trader's record, the pool's same-block run) are the floor
+for cross-transaction detection, since transient storage cannot span a sandwich's three transactions. This is a real,
 permanent cost paid by every swapper, and it is quoted plainly rather than left for a reader
 find it. The test asserts a 120,000 ceiling so a regression can't quietly erode the tradeoff.
 

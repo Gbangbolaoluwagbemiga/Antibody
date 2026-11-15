@@ -11,6 +11,8 @@
 #   FLOW_KEY     ordinary two-way flow, one swap every FLOW_EVERY seconds
 #   ARB_KEY      re-aligns the 0.30% and 1% pools to the price source every ARB_EVERY flows
 #   CURATOR_KEYS space-separated; each curator's vaults are stepped every CURATE_EVERY flows
+#   (ARB_KEY)    also settles any vault whose period is over, on the same cadence, so curators'
+#                records keep accruing in the registry without anyone having to remember.
 #
 # Vaults are discovered from the registry recorded in deployments/curation-<chainId>.json, and
 # each is curated by the key whose address the vault names as curator.
@@ -40,6 +42,13 @@ curate_all() {
     local vault curator
     vault=$(cast call "$REGISTRY" 'vaultAt(uint256)(address)' "$i" --rpc-url "$RPC")
     curator=$(cast call "$vault" 'curator()(address)' --rpc-url "$RPC")
+    local ends now
+    ends=$(( $(cast call "$vault" 'epochStart()(uint64)' --rpc-url "$RPC" | awk '{print $1}') + $(cast call "$vault" 'epochLength()(uint32)' --rpc-url "$RPC" | awk '{print $1}') ))
+    now=$(cast block latest -f timestamp --rpc-url "$RPC")
+    if ((now >= ends)); then
+      echo "[$(date +%T)] settle $vault"
+      run script/12_Keeper.s.sol --sig 'settle(address)' "$vault" --private-key "$ARB_KEY"
+    fi
     for key in "${CURATORS[@]}"; do
       if [ "$(cast wallet address "$key")" = "$curator" ]; then
         echo "[$(date +%T)] curate $vault"

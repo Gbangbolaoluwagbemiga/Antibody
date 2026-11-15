@@ -1,0 +1,14 @@
+{
+  "crystallize": 474050,
+  "deposit": 311608,
+  "migrate": 562997,
+  "rebalanceMove": 439813,
+  "rebalanceSwap": 383704,
+  "redeemInKind": 262278,
+  "redeemToAsset": 375895,
+  "swapFirstInBlock": 167511,
+  "swapFlagged": 232402,
+  "swapLaterInBlock": 175822,
+  "swapNewTrader": 207400,
+  "swapPlain": 126746
+}

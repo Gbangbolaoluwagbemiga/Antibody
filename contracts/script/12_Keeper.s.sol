@@ -25,6 +25,7 @@ import {AntibodyHook} from "../src/AntibodyHook.sol";
 ///         arbitrage()      — keeps the 0.30% and 1% pools priced in line with the 0.05% pool. The
 ///                            vault refuses to operate while any of its pools sits more than 1% from
 ///                            the price record, so without this a quiet testnet freezes every vault.
+///         settle(vault)    — anyone: closes a finished period so the registry records it.
 ///         curate(vault)    — the vault's curator, putting idle capital to work in steps its guards
 ///                            allow: a swap small enough to stay under the drift limit, then
 ///                            liquidity in the vault's range.
@@ -114,6 +115,29 @@ contract KeeperScript is CurationBase {
     // ─────────────────────────────────────────────────────────────────────────────
     // Curation
     // ─────────────────────────────────────────────────────────────────────────────
+
+    /// @notice Close the vault's period once it is over: the fee is computed, the registry records
+    ///         the result, and the next period starts. Anyone may call `crystallize`; the keeper does,
+    ///         so a vault's record keeps accruing whether or not a depositor happens to settle it.
+    function settle(AntibodyVault vault) external {
+        _uniswap();
+        uint256 ends = uint256(vault.epochStart()) + vault.epochLength();
+        if (block.timestamp < ends) {
+            console.log("settle: period still running, seconds left", ends - block.timestamp);
+            return;
+        }
+        if (!_calm(vault)) {
+            console.log("settle: a pool is away from the price record; the vault would refuse. Waiting.");
+            return;
+        }
+        int256 before = vault.registry().scoreOf(address(vault));
+        vm.startBroadcast();
+        vault.crystallize();
+        vm.stopBroadcast();
+        console.log("settle: period closed. Score before / after:");
+        console.logInt(before);
+        console.logInt(vault.registry().scoreOf(address(vault)));
+    }
 
     function curate(AntibodyVault vault) external {
         _uniswap();

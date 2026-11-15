@@ -20,18 +20,34 @@ This continues the UHI10 project in the same repository. **Only work after commi
 | `PositionValue.sol` | 80 new | Position principal and fees. Proven to the wei against what closing real positions pays. |
 | `AntibodyHook.sol` | +228 / −26 | Added a truncated price record (OpenZeppelin's packaging of Panoptic's oracle) and per-tier base fees. Fixed size-ratio measurement for exact-output and token1 swaps. Changed SizeAnomaly to charge only traders in a burst (see the backtest). |
 
-Tests: 175 passing (`forge test`), plus two opt-in suites:
+Tests: 175 passing (`forge test`), plus opt-in suites:
 
 - `LIVE_E2E=1 forge test --match-contract AntibodyLiveE2E` forks Unichain Sepolia. It drives the
   **deployed** contracts through deposit and exit, in-kind exit, migration, a sandwich on an exit, a
   curator trying to dump the vault, a pushed price, and a full period settling into the registry.
 - `BACKTEST=1 forge test --match-contract AntibodyBacktest --gas-limit 900000000000` replays a day of
   real mainnet flow ([report](research/backtest/README.md)).
+- `GAS_REPORT=1 forge test --match-contract AntibodyGas --isolate -vv` measures every operation, each as
+  its own transaction ([docs/GAS.md](docs/GAS.md)).
 - `cd frontend && E2E_PRIVATE_KEY=0x… pnpm e2e` drives the **real frontend** against the live
   deployment in a browser (24 tests): every page and number against chain, then a depositor's whole
   journey signed and sent for real — mint, deposit, exit to tUSDC, exit in kind, move curator, settle.
   Deposits, in-kind exits and moves are checked to contain no swap. It found five frontend defects,
   all fixed, including an in-kind exit that ran out of gas when a wallet sent the bare estimate.
+
+## Cost and security
+
+- **Gas** ([docs/GAS.md](docs/GAS.md)): the hook adds about 41,000 gas to an ordinary swap (+32% over the
+  same swap with no hook); 60 of the keeper's real swaps through it used a median of 166,842. Every
+  vault operation is measured too (deposit about 312k, exit in kind 262k, settling a period 474k), and
+  checked against real receipts on Unichain Sepolia.
+- **Security** ([docs/SECURITY.md](docs/SECURITY.md)): what each role can and cannot do, with the bounds
+  the contracts enforce. Slither (all 100 detectors) reported 65 results; each was read against the
+  code, and none needed a change. All 23 fuzz and invariant tests also pass at ten times their default
+  depth (about 1.8 million random calls). Not audited.
+- **Settled on chain**: both vaults have closed a period, and the registry has acted on it. Each curator
+  trailed doing nothing in its first period, so each vault's capacity was cut (Tight to 0.91×, Wide to
+  0.84×). The keeper now settles every finished period, so the record keeps growing through judging.
 
 ## Live on Unichain Sepolia
 

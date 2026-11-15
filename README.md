@@ -45,7 +45,10 @@ another as PoolManager claims, in one transaction, with no swap.
   [research/backtest](research/backtest/README.md). The replay found two vault defects and one hook
   precision problem, and all three are fixed.
 - **175 tests**, including invariant campaigns on the vault and valuations proven to the wei against
-  closing real positions.
+  closing real positions. All 23 fuzz and invariant tests also pass at ten times their default depth.
+- **Costed and analysed.** Every operation's gas, checked against real receipts:
+  [docs/GAS.md](docs/GAS.md). Who can do what, Slither's 65 results each read against the code, and
+  what is not covered: [docs/SECURITY.md](docs/SECURITY.md). Not audited.
 
 What is new for UHI11, and what is not, is set out in [SUBMISSION.md](SUBMISSION.md).
 
@@ -221,13 +224,18 @@ make the temporal clustering that sandwiching requires progressively expensive.
 
 ## Cost
 
+Each swap measured as its own transaction, against the same swap through a pool with no hook
+(`GAS_REPORT=1 forge test --match-contract AntibodyGas --isolate`):
+
 | | gas |
 |---|---|
-| hookless swap | 44,061 |
-| Antibody swap | 81,339 |
-| **overhead** | **38,805** |
+| hookless swap | 126,746 |
+| Antibody swap, first in its block | 167,511 |
+| **overhead** | **40,765 (+32%)** |
 
-Three SSTOREs per swap, paid by honest flow too. Quoted here rather than left to be discovered.
+Paid by honest flow too, for the pool's baseline, the trader's record, the same-block run the sandwich
+detectors read, and the price record. On chain, 60 of the keeper's real swaps used a median of 166,842.
+Every vault operation is measured in [docs/GAS.md](docs/GAS.md).
 
 ## Partner integrations
 
