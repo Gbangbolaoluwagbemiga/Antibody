@@ -146,8 +146,12 @@ contract KeeperScript is CurationBase {
             return;
         }
 
-        bool tight = keccak256(bytes(vault.symbol())) == keccak256("abTIGHT");
-        uint8 pool = tight ? 0 : 1;
+        bytes32 sym = keccak256(bytes(vault.symbol()));
+        bool tight = sym == keccak256("abTIGHT");
+        bool passive = sym == keccak256("abPASSIVE");
+        // Tight: ±600 ticks in the 0.05% pool. Wide: ±3,000 in the 0.30%. Passive: ±3,000 in the 0.05%,
+        // placed once (its key is never given to the keeper, so nobody touches it afterwards).
+        uint8 pool = tight || passive ? 0 : 1;
         int24 halfWidth = tight ? int24(600) : int24(3_000);
         PoolKey memory key = _key(pool);
 

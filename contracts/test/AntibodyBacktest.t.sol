@@ -344,9 +344,6 @@ contract AntibodyBacktestTest is BaseTest {
             if (vm.envOr("BACKTEST_DEBUG", false)) {
                 console2.log("DEBUG settle", s.vault.symbol(), vm.getBlockTimestamp());
                 console2.log("   nav, bench", s.vault.totalAssets(), s.vault.benchmarkAssets());
-                (uint160 sp,,,) = poolManager.getSlot0(pools[0].toId());
-                (uint256 h0, uint256 h1) = s.vault.holdings(sp);
-                console2.log("   holdings at spot", h0, h1);
                 console2.log("   book idle", s.vault.bookIdle0(), s.vault.bookIdle1());
                 console2.logInt(int256(s.vault.priceRecordTick()));
             }

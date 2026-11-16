@@ -120,7 +120,10 @@ contract AntibodyVaultTest is BaseTest {
         assertApproxEqAbs(vault.convertToAssets(shares), 1_000e18, 1, "and redeemable for it");
     }
 
-    function test_deposit_secondDepositorPaysTheSamePrice() public {
+    /// @dev A newcomer buys at the higher of the vault's value at the record and at spot, so when the
+    ///      two differ they pay a small premium that accrues to the holders already here, never the
+    ///      reverse. The guard keeps spot within 1% of the record, which bounds that premium.
+    function test_deposit_neverDilutesTheHoldersAlreadyHere() public {
         _deposit(alice, 1_000e18);
         _deployHalfIntoBothPools();
         _trade(8, 500e18);
@@ -129,7 +132,8 @@ contract AntibodyVaultTest is BaseTest {
         _deposit(bob, 500e18);
         uint256 priceAfter = vault.convertToAssets(1e18 * 10 ** 6);
 
-        assertApproxEqRel(priceAfter, priceBefore, 1e12, "a new deposit must not move the share price");
+        assertGe(priceAfter, priceBefore, "a new deposit never lowers the share price");
+        assertApproxEqRel(priceAfter, priceBefore, 0.01e18, "and moves it by less than the guard allows");
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -296,9 +300,11 @@ contract AntibodyVaultTest is BaseTest {
         assertEq(token1.balanceOf(alice) - b1, got1);
         assertGt(got0, 0, "a deployed vault pays out token0 too");
 
-        // The exactness claim: every position keeps precisely the holders' remaining slice.
-        assertEq(_liquidityOf(fine, -600, 600), fineBefore - fineBefore / 2, "exact slice of the 0.05% position");
-        assertEq(_liquidityOf(standard, -600, 600), standardBefore - standardBefore / 2, "exact slice of the 0.30% position");
+        // The exactness claim: every position keeps precisely the holders' remaining slice. A slice is
+        // measured against the virtual shares too, as every conversion is, so they keep their sliver.
+        uint256 supply = 2 * aliceShares + 10 ** 6;
+        assertEq(_liquidityOf(fine, -600, 600), fineBefore - uint256(fineBefore) * aliceShares / supply, "exact slice of the 0.05% position");
+        assertEq(_liquidityOf(standard, -600, 600), standardBefore - uint256(standardBefore) * aliceShares / supply, "exact slice of the 0.30% position");
 
         // And it is worth half the vault. Token *composition* inside a range is very sensitive to
         // price and the two pools sit a few ticks apart here; *value* is not, so value is compared.

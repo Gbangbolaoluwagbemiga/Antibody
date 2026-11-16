@@ -45,13 +45,14 @@ consults no identity.
 
 | Suite | What it checks |
 |---|---|
-| `forge test`: 175 tests | Unit, integration, adversarial and access-control tests, including the regression tests for every defect listed in `SUBMISSION.md` |
-| 11 invariants and 12 fuzz tests (part of the 175) | Fees never exceed the ceiling or fall below base; shares are always backed; nobody is diluted by another's entry or exit; the vault holds no loose tokens; the range list stays bounded; swaps never revert because of the hook; position values match what closing them pays, to the wei. Also run at ten times the default depth (below). |
+| `forge test`: 228 tests | Unit, integration, adversarial and access-control tests, including the regression tests for every defect listed in `SUBMISSION.md` |
+| a16z ERC-4626 property suite: 52 tests (part of the 228) | The standard's rules (previews never overstate, round trips never gain, `max*` limits are honoured), run twice: against an idle vault and against one with its capital deployed in a range (`test/AntibodyERC4626.t.sol`) |
+| 11 invariants and 12 fuzz tests (part of the 228) | Fees never exceed the ceiling or fall below base; shares are always backed; nobody is diluted by another's entry or exit; the vault holds no loose tokens; the range list stays bounded; swaps never revert because of the hook; position values match what closing them pays, to the wei. Also run at ten times the default depth (below). |
 | `LIVE_E2E=1`: 9 tests | The deployed contracts on a fork of Unichain Sepolia: deposit and exit, in-kind exit, migration, an exit sandwich, a curator trying to dump the vault, a pushed price, a period settling into the registry |
-| `cd frontend && pnpm e2e`: 24 tests | The real app, with real transactions, against the live deployment |
+| `cd frontend && pnpm e2e`: 26 tests | The real app, with real transactions, against the live deployment |
 | `BACKTEST=1` | One day of real mainnet USDC/WETH flow replayed through Antibody pools and four vaults |
 | `GAS_REPORT=1 … --isolate` | What every operation costs, against the same swap with no hook ([GAS.md](GAS.md)) |
-| `scripts/check-bytecode.sh` | Every deployed contract, both vaults included, matches what this repository compiles to |
+| `scripts/check-bytecode.sh` | Every deployed contract, all three vaults included, matches what this repository compiles to |
 
 **The deep run.** All 23 fuzz and invariant tests pass at ten times the configured depth: each fuzz test
 at 10,000 runs, each invariant at 1,280 runs of 128 random calls (163,840 calls per invariant, about
@@ -62,16 +63,38 @@ FOUNDRY_INVARIANT_RUNS=1280 FOUNDRY_INVARIANT_DEPTH=128 FOUNDRY_FUZZ_RUNS=10000 
   forge test --match-test 'invariant_|testFuzz_'      # 23 passed, about 12 minutes
 ```
 
+## What the ERC-4626 suite found
+
+Run against a vault with its capital deployed, a16z's property suite found that a deposit followed
+at once by a full exit could take up to 0.30% of the deposit from the holders who stayed. Shares
+were priced at the price record, and exits pay what they realise at spot; while spot sat inside the
+1% guard but away from the record, a depositor could enter at one valuation and leave at the other.
+`test/AntibodyRoundTrip.t.sol` reproduces it by walking spot across the guard.
+
+The fix, now deployed:
+
+- **New shares are priced at the higher of two valuations,** the vault at the record and the vault at
+  spot. Whichever way spot sits, an arrival pays at least what it can take back out, so it can never
+  dilute the holders already there. It costs a depositor at most the gap inside the guard.
+- **`previewRedeem` is a floor.** It values the slice's other token at the worst price an exit's
+  swap may reach (200 ticks past the record), less the hook's 5% fee ceiling, so it never promises
+  more than `redeem` pays, as the standard requires.
+- **The last holder takes everything.** The virtual-share offset no longer leaves a remainder in the
+  vault when the final share is redeemed.
+
+All 52 property tests pass on both an idle and a deployed vault, and the round-trip test asserts
+that no round trip anywhere inside the guard gains.
+
 ## Static analysis
 
 [Slither](https://github.com/crytic/slither) 0.11.4, all 100 detectors, over `src/` only
-(`contracts/slither.config.json`; run `slither .` in `contracts/`). 65 results, each read against the
+(`contracts/slither.config.json`; run `slither .` in `contracts/`). 67 results, each read against the
 code. None needed a change. The full list is `docs/slither-report.json`.
 
 | Severity | Finding | Count | Assessment |
 |---|---|---:|---|
 | High | `encode-packed-collision` in `AntibodyVaultFactory._deploy` | 1 | False positive. `createVault` rejects any code whose hash is not the verified vault's before it is packed, so the code is fixed and the constructor arguments are `abi.encode`d, which is unambiguous. |
-| Medium | `unused-return` | 22 | PoolManager's ERC-6909 `approve` and `transferFrom` return `true` or revert. `modifyLiquidity`'s returned deltas are settled through PoolManager's accounting in the same `unlock`, which the tests check to the wei. The rest are partial tuple reads such as `(sqrtPrice, tick,,) = getSlot0(...)`. |
+| Medium | `unused-return` | 24 | PoolManager's ERC-6909 `approve` and `transferFrom` return `true` or revert. `modifyLiquidity`'s returned deltas are settled through PoolManager's accounting in the same `unlock`, which the tests check to the wei. The rest are partial tuple reads such as `(sqrtPrice, tick,,) = getSlot0(...)`. |
 | Medium | `incorrect-equality` | 6 | Deliberate. Two compare block numbers (the sandwich detectors ask "same block?"), three are zero checks, and one is `maxMint`'s "no limit" sentinel. |
 | Medium | `reentrancy-no-eth` | 3 | Every state-changing vault entry point is `nonReentrant`; `unlockCallback` accepts only the PoolManager; the only other external call is the registry, fixed at construction, which accepts reports only from enrolled vaults. |
 | Medium | `divide-before-multiply` in `crystallize` | 1 | Per-share accounting is scaled by 1e36, so dividing first loses less than one wei of the asset, rounded in depositors' favour. |

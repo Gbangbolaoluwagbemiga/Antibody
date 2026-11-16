@@ -12,7 +12,7 @@ This continues the UHI10 project in the same repository. **Only work after commi
 
 | Contract | Lines | What it does |
 |---|---:|---|
-| `AntibodyVault.sol` | 862 new | ERC-4626 vault. A curator moves liquidity between up to four pools of one pair through `rebalance` (remove / add / swap, netted in one `unlock`). Valued at the hook's truncated price record, never spot. Deposits, exits and rebalances refuse to run while any pool is more than 1% from the record. A rebalance may not lose more than 0.5% at the record. Exits are pro-rata slices paid at what they realise; there are in-kind exits that swap nothing. Performance fee only on outperformance of the benchmark above a high-water mark. |
+| `AntibodyVault.sol` | 911 new | ERC-4626 vault. A curator moves liquidity between up to four pools of one pair through `rebalance` (remove / add / swap, netted in one `unlock`). Valued at the hook's truncated price record, never spot. Deposits, exits and rebalances refuse to run while any pool is more than 1% from the record. A rebalance may not lose more than 0.5% at the record. Exits are pro-rata slices paid at what they realise; there are in-kind exits that swap nothing. Performance fee only on outperformance of the benchmark above a high-water mark. |
 | `AntibodyBenchmark.sol` | 97 new | The passive benchmark: the vault's positions frozen at the start of each period, valued with the same code as the vault. Deposits and exits scale it exactly as they scale the vault. |
 | `CuratorRegistry.sol` | 127 new | Turns each settled period into a decaying score. The score sets how much capital the vault may take (0.25× to 10× its base). Written only by the vault's own measurement, never by the curator. |
 | `AntibodyVaultFactory.sol` | 85 new | Anyone can open a vault, but only from the verified vault code (checked by hash). The factory enrols each vault in the registry. |
@@ -20,7 +20,8 @@ This continues the UHI10 project in the same repository. **Only work after commi
 | `PositionValue.sol` | 80 new | Position principal and fees. Proven to the wei against what closing real positions pays. |
 | `AntibodyHook.sol` | +228 / −26 | Added a truncated price record (OpenZeppelin's packaging of Panoptic's oracle) and per-tier base fees. Fixed size-ratio measurement for exact-output and token1 swaps. Changed SizeAnomaly to charge only traders in a burst (see the backtest). |
 
-Tests: 175 passing (`forge test`), plus opt-in suites:
+Tests: 228 passing (`forge test`), including a16z's ERC-4626 property suite run against both an idle
+and a deployed vault (52 tests). Plus opt-in suites:
 
 - `LIVE_E2E=1 forge test --match-contract AntibodyLiveE2E` forks Unichain Sepolia. It drives the
   **deployed** contracts through deposit and exit, in-kind exit, migration, a sandwich on an exit, a
@@ -30,7 +31,7 @@ Tests: 175 passing (`forge test`), plus opt-in suites:
 - `GAS_REPORT=1 forge test --match-contract AntibodyGas --isolate -vv` measures every operation, each as
   its own transaction ([docs/GAS.md](docs/GAS.md)).
 - `cd frontend && E2E_PRIVATE_KEY=0x… pnpm e2e` drives the **real frontend** against the live
-  deployment in a browser (24 tests): every page and number against chain, then a depositor's whole
+  deployment in a browser (26 tests): every page and number against chain, then a depositor's whole
   journey signed and sent for real — mint, deposit, exit to tUSDC, exit in kind, move curator, settle.
   Deposits, in-kind exits and moves are checked to contain no swap. It found five frontend defects,
   all fixed, including an in-kind exit that ran out of gas when a wallet sent the bare estimate.
@@ -39,27 +40,33 @@ Tests: 175 passing (`forge test`), plus opt-in suites:
 
 - **Gas** ([docs/GAS.md](docs/GAS.md)): the hook adds about 41,000 gas to an ordinary swap (+32% over the
   same swap with no hook); 60 of the keeper's real swaps through it used a median of 166,842. Every
-  vault operation is measured too (deposit about 312k, exit in kind 262k, settling a period 474k), and
+  vault operation is measured too (deposit about 327k, exit in kind 262k, settling a period 474k), and
   checked against real receipts on Unichain Sepolia.
 - **Security** ([docs/SECURITY.md](docs/SECURITY.md)): what each role can and cannot do, with the bounds
-  the contracts enforce. Slither (all 100 detectors) reported 65 results; each was read against the
+  the contracts enforce. Slither (all 100 detectors) reported 67 results; each was read against the
   code, and none needed a change. All 23 fuzz and invariant tests also pass at ten times their default
   depth (about 1.8 million random calls). Not audited.
-- **Settled on chain**: both vaults have closed a period, and the registry has acted on it. Each curator
-  trailed doing nothing in its first period, so each vault's capacity was cut (Tight to 0.91×, Wide to
-  0.84×). The keeper now settles every finished period, so the record keeps growing through judging.
+- **Settled on chain**: in the first deployment both vaults closed a period, and the registry acted
+  on it: each curator trailed doing nothing, so each vault's capacity was cut (Tight to 0.91×, Wide to
+  0.84×). The vault was redeployed on 16 Nov with the ERC-4626 fix (finding 6), so the current
+  registry starts fresh; the keeper settles every finished period, and the record grows through judging.
+- **Three curators, three strategies**: Tight (±600 ticks in the 0.05% pool) and Wide (±3,000 ticks
+  in the 0.30% pool), whose curators the keeper runs, putting idle capital to work as the guards
+  allow; and Passive (±3,000 ticks in the 0.05% pool), placed once and never touched again, because
+  the keeper does not hold its key. Passive is the control the other two are ranked against.
 
 ## Live on Unichain Sepolia
 
 | Contract | Address |
 |---|---|
 | AntibodyHook | `0x760eF767F0222722bC8ac42d44B98Aa67390f0c0` |
-| AntibodyVaultFactory | `0x26E0ef17EaC142bcfc90574aE7E15E8C3d387286` |
-| CuratorRegistry | `0xCBDd045a93C9c7C750Fe11FC8A9A05516560B473` |
-| AntibodyBenchmark | `0x3015C420C609bff818542dAE7E1A280C30BeF72f` |
-| StrategyMigrator | `0x4814F024C5ec60D6dbd3187C2798Eac66bFD04fA` |
-| Vault "Tight" (0.05%, curator `0x3Be7…8E41`) | `0xB11BDBB8028Ca02855198ed39B80889f6F5d76ad` |
-| Vault "Wide" (0.30%, curator `0xc2Fa…5b35`) | `0x230eDbF3Fece24a18759b6A3D568eA5aDdEFDecE` |
+| AntibodyVaultFactory | `0x0C53F0dED59cBd42a18DCEF115EC369aD4Ca358b` |
+| CuratorRegistry | `0x9a493043651469ed6d880bD295F2fa3ca1bd4895` |
+| AntibodyBenchmark | `0x0aE639D95f8DcD9D8aC7DAC0d7d35a8e087f188d` |
+| StrategyMigrator | `0x5BeD03A622FB269c8C689891A799EEeddC6348AE` |
+| Vault "Tight" (0.05%, curator `0x3Be7…8E41`) | `0xdbeCA199dB30b138F0127c28D31FDeb5c5d7409D` |
+| Vault "Wide" (0.30%, curator `0xc2Fa…5b35`) | `0x134a95C1bad98C466497752AF97FCbC8A4dfd05a` |
+| Vault "Passive" (0.05%, curator `0xD220…dD54`, never rebalanced) | `0x73c522508A8dFa86acE47FA01bD3B50AfADAb79a` |
 
 `scripts/check-bytecode.sh` compares every one of these, vaults included, against what this
 repository compiles to, with immutables masked.
@@ -84,6 +91,11 @@ These were found by our own tests, and each is fixed with a regression test.
    (`script/12_Keeper.s.sol`).
 5. **An exact-amount `withdraw` almost always reverted.** It now pays from idle capital, and
    `maxWithdraw` reports exactly that.
+6. **A deposit and an immediate exit could take value from the other holders.** a16z's ERC-4626
+   property suite, run against a vault with its capital deployed, found round trips gaining up to
+   0.30%: shares were priced at the record, while exits realise spot, and the two may differ by up to
+   1% inside the guard. New shares are now priced at the higher of the two valuations, and
+   `previewRedeem` became a true floor. Details in [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Known limitations
 
@@ -105,7 +117,8 @@ These were found by our own tests, and each is fixed with a regression test.
 ## Try it
 
 - Frontend: `cd frontend && pnpm install && pnpm dev`, then open `#/vaults`. Mint test tUSDC, deposit,
-  exit, move between curators, settle a period.
+  exit, move between curators, settle a period. Open your own vault at `#/open`, and run it with the
+  bot described in [docs/CURATOR_BOT.md](docs/CURATOR_BOT.md).
 - The testnet market is kept alive around the clock by `contracts/script/demo/keeper.sh`, running as
   a Railway service (`contracts/Dockerfile`): ordinary flow, arbitrage, curation, and settling each
   period as it ends. To run it yourself, see `.env.example`.

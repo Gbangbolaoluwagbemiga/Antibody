@@ -119,7 +119,11 @@ contract AntibodyLiveE2ETest is Test {
         uint256 perShareBefore = tight.convertToAssets(1e12);
         uint256 shares = _deposit(tight, 10_000e6);
         assertEq(shares, tight.balanceOf(user), "shares minted");
-        assertApproxEqAbs(tight.convertToAssets(1e12), perShareBefore, 1, "arriving does not move the share price");
+        // A deposit is priced at the higher of the record and spot valuations, so an arrival can only
+        // raise the price for the holders already here, never dilute them, and only by a small margin.
+        uint256 perShareAfter = tight.convertToAssets(1e12);
+        assertGe(perShareAfter + 1, perShareBefore, "arriving never dilutes the holders already here");
+        assertApproxEqRel(perShareAfter, perShareBefore, 0.01e18, "and moves the share price by under 1%");
 
         uint256 before = usdc.balanceOf(user);
         vm.prank(user, user);

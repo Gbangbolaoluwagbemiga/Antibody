@@ -160,6 +160,8 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
 
     /// @notice How far a single swap the vault makes may push the price from the record: 2%.
     int24 public constant MAX_SWAP_DRIFT = 200;
+    /// @dev The hook's fee ceiling (`AntibodyHook.MAX_TOTAL_FEE`), the most an exit's swap can pay.
+    uint256 private constant MAX_EXIT_FEE = 50_000;
 
     /// @notice The most value one rebalance may cost the vault, measured at the price record: 0.5%.
     uint256 public constant MAX_REBALANCE_LOSS_BPS = 50;
@@ -260,15 +262,35 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     /// @notice Everything the vault holds, in the asset, at the price record.
     function totalAssets() public view override returns (uint256) {
         uint160 sqrtPrice = TickMath.getSqrtPriceAtTick(priceRecordTick());
-        (uint256 a0, uint256 a1) = holdings(sqrtPrice);
+        (uint256 a0, uint256 a1) = _holdings(sqrtPrice);
         return _inAsset(a0, a1, sqrtPrice);
+    }
+
+    /// @notice What a new depositor buys into: the vault valued at the price record or at the price
+    ///         source's spot, whichever is higher.
+    /// @dev Deposits used to be priced at the record alone, while an exit sells its slice at spot. With
+    ///      spot above the record (inside the 1% guard) a deposit-then-redeem took the difference from
+    ///      the holders already here: 0.30% of the round trip at the guard's edge, found by the ERC-4626
+    ///      property suite. Minting against the higher of the two leaves a round trip nothing to take,
+    ///      and costs nobody else anything. `depositInKind` already valued what arrives at the lower.
+    function _mintingAssets() private view returns (uint256) {
+        (AntibodyBenchmark.Holding[] memory book, uint256 u0, uint256 u1) =
+            benchmark.capture(address(this), _rangesAsHoldings());
+        (uint256 i0, uint256 i1) = _idle();
+        uint160 sqrtRecord = TickMath.getSqrtPriceAtTick(priceRecordTick());
+        (uint160 sqrtSpot,,,) = poolManager.getSlot0(_pools[0].toId());
+        (uint256 r0, uint256 r1) = benchmark.amounts(book, sqrtRecord);
+        (uint256 s0, uint256 s1) = benchmark.amounts(book, sqrtSpot);
+        uint256 atRecord = _inAsset(r0 + i0 + u0, r1 + i1 + u1, sqrtRecord);
+        uint256 atSpot = _inAsset(s0 + i0 + u0, s1 + i1 + u1, sqrtSpot);
+        return atRecord > atSpot ? atRecord : atSpot;
     }
 
     /// @notice Token amounts the vault owns at `sqrtPriceX96`: idle claims and balances, every
     ///         position's principal, and every position's uncollected fees.
     /// @dev Valued through `AntibodyBenchmark`, the same code that values the benchmark — so the
     ///      vault and the thing it is measured against can never be priced differently.
-    function holdings(uint160 sqrtPriceX96) public view returns (uint256 amount0, uint256 amount1) {
+    function _holdings(uint160 sqrtPriceX96) private view returns (uint256 amount0, uint256 amount1) {
         (AntibodyBenchmark.Holding[] memory book, uint256 u0, uint256 u1) =
             benchmark.capture(address(this), _rangesAsHoldings());
         (amount0, amount1) = benchmark.amounts(book, sqrtPriceX96);
@@ -287,10 +309,6 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
 
     function bookLength() external view returns (uint256) {
         return _book.length;
-    }
-
-    function bookAt(uint256 i) external view returns (AntibodyBenchmark.Holding memory) {
-        return _book[i];
     }
 
     /// @notice The time-weighted mean of the first pool's truncated price record over `twapWindow`.
@@ -338,6 +356,16 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
     function maxMint(address receiver) public view override returns (uint256) {
         uint256 assets = maxDeposit(receiver);
         return assets == type(uint256).max ? type(uint256).max : convertToShares(assets);
+    }
+
+    /// @dev Shares for a deposit, priced against `_mintingAssets` (rounded down, in the vault's favour).
+    function previewDeposit(uint256 assets) public view override returns (uint256) {
+        return FullMath.mulDiv(assets, totalSupply() + 10 ** _decimalsOffset(), _mintingAssets() + 1);
+    }
+
+    /// @dev Assets for a mint, priced against `_mintingAssets` (rounded up, in the vault's favour).
+    function previewMint(uint256 shares) public view override returns (uint256) {
+        return FullMath.mulDivRoundingUp(shares, _mintingAssets() + 1, totalSupply() + 10 ** _decimalsOffset());
     }
 
     function deposit(uint256 assets, address receiver) public override nonReentrant returns (uint256) {
@@ -545,6 +573,23 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         return assetIsToken0 ? idle0 : idle1;
     }
 
+    /// @notice A floor on what `redeem` pays, as ERC-4626 requires of a preview: the leaver's slice at
+    ///         current amounts, with the part the exit must sell valued at the worst fill its swap may
+    ///         accept (the record ± `MAX_SWAP_DRIFT`) less the hook's 5% ceiling. It under-promises
+    ///         by design; the app shows exact numbers by simulating the call.
+    function previewRedeem(uint256 shares) public view override returns (uint256) {
+        (uint160 sqrtSpot,,,) = poolManager.getSlot0(_pools[0].toId());
+        (uint256 a0, uint256 a1) = _holdings(sqrtSpot);
+        int24 t = priceRecordTick();
+        uint160 worst = TickMath.getSqrtPriceAtTick(assetIsToken0 ? t + MAX_SWAP_DRIFT : t - MAX_SWAP_DRIFT);
+        uint256 sold = assetIsToken0 ? _inAsset(0, a1, worst) : _inAsset(a0, 0, worst);
+        uint256 value = (assetIsToken0 ? a0 : a1) + FullMath.mulDiv(sold, 1e6 - MAX_EXIT_FEE, 1e6);
+        // The exit rounds each position's slice and the idle slice down separately: a wei per step,
+        // at most MAX_RANGES + 2 of them.
+        uint256 out = FullMath.mulDiv(value, shares, totalSupply() + 10 ** _decimalsOffset());
+        return out > MAX_RANGES + 2 ? out - (MAX_RANGES + 2) : 0;
+    }
+
     /// @notice Leave with an exact slice of both tokens and no swap at all.
     function redeemInKind(uint256 shares, address receiver, address owner)
         external
@@ -615,7 +660,11 @@ contract AntibodyVault is ERC4626, ReentrancyGuard, IUnlockCallback {
         if (shares == 0 || shares > balanceOf(owner)) revert ERC4626ExceededMaxRedeem(owner, shares, balanceOf(owner));
         _requireCalmPrice();
         if (_msgSender() != owner) _spendAllowance(owner, _msgSender(), shares);
+        // Slices are measured against the virtual shares too, exactly as every conversion is, so they
+        // keep their sliver and an exit cannot capture a donation or undo the inflation defence. The
+        // last holder out takes everything: nothing is left behind once everyone has gone.
         supply = totalSupply();
+        if (shares < supply) supply += 10 ** _decimalsOffset();
         // The benchmark loses exactly the slice the vault is about to lose.
         _scaleBook(supply - shares, supply);
         _burn(owner, shares);

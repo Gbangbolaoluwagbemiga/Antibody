@@ -41,17 +41,23 @@ counts them toward the pool's breadth. Only a flagged swap pays for the signal's
 
 | Operation | Foundry (isolated) | Unichain Sepolia (real receipt) |
 |---|---:|---:|
-| Deposit | 311,608 | [376,414](https://sepolia.uniscan.xyz/tx/0x140c0fb35acd75b831c98022239aa898737d9e12f24bcef75bf542f86246080d) |
-| Exit to the asset (sells the slice's other token, with a floor) | 375,895 | [409,756](https://sepolia.uniscan.xyz/tx/0x7d3d3c1ef4f71f3ec19a3db896f5f2d312e4d939a7dd3e74efca9abd1ec18386) |
-| Exit in kind (both tokens, no swap) | 262,278 | [301,561](https://sepolia.uniscan.xyz/tx/0x0f0bd7e2b74baeb6154d3a155bdc32c450dae4e7293d4c8004fac47b7de502bc) |
-| Move to another curator (migrator) | 562,997 | [597,188](https://sepolia.uniscan.xyz/tx/0xd43119934c92cf5ae7c9b96562b759ea05a125a4b3f3f07f101b8c8b5bc45eba) |
-| Curator rebalance: one swap | 383,704 | — |
-| Curator rebalance: move a range between pools | 439,813 | — |
-| Settle a period (crystallize + registry report) | 474,050 | [471,203](https://sepolia.uniscan.xyz/tx/0x34fa1cb21b4507556780a2cc1929261dc5de645d5358c8609a0b2520422fbcdc) |
+| Deposit | 327,137 | [388,747](https://sepolia.uniscan.xyz/tx/0x4960060f2c39d5807225bd98f68918e91c924d71a1f24c9a9b7816d1e7327a68) |
+| Exit to the asset (sells the slice's other token, with a floor) | 375,915 | [387,441](https://sepolia.uniscan.xyz/tx/0xf27dd63bda1b51f279c2534fed56ebc5a073ecf61afa06cef7e296e8a2a661fc) |
+| Exit in kind (both tokens, no swap) | 262,298 | [290,138](https://sepolia.uniscan.xyz/tx/0xf1317ee3ab02e102976763a58a1826a2191e8b702c6d3e6b2939e5ab1e28a244) |
+| Move to another curator (migrator) | 578,401 | [647,401](https://sepolia.uniscan.xyz/tx/0x8244fe8843f18177dc178c6ee49e3935176a8d3d29959cc374b6d600464fe7c6) |
+| Curator rebalance: one swap | 383,592 | — |
+| Curator rebalance: move a range between pools | 439,698 | — |
+| Settle a period (crystallize + registry report) | 473,949 | [471,203](https://sepolia.uniscan.xyz/tx/0x34fa1cb21b4507556780a2cc1929261dc5de645d5358c8609a0b2520422fbcdc) (previous deployment) |
 
 Receipts include each transaction's 21,000 base cost and its calldata, and the live vaults hold
 more state than the test's, so on-chain figures run a little higher. The settle step, which reads
-everything the vault holds either way, agrees to within 1%.
+everything the vault holds either way, agrees to within 1%. Its receipt is from the previous
+deployment (the settle path did not change); the current vaults close their first period on 17 Nov.
+
+A deposit costs about 15,500 gas more than in the first deployment (and so does a move, which
+deposits). It now values the vault at both the price record and spot, and prices the new shares at
+the higher of the two, so an arrival can never take value from the holders already there. The
+ERC-4626 conformance suite found the leak this closes; see [SECURITY.md](SECURITY.md).
 
 Every vault operation values the vault at the price record, so its cost does not depend on who is
 calling or on the pool's price. It grows with the vault's own positions, which are bounded: at most
