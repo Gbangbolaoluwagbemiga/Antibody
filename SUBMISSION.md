@@ -97,6 +97,15 @@ These were found by our own tests, and each is fixed with a regression test.
    1% inside the guard. New shares are now priced at the higher of the two valuations, and
    `previewRedeem` became a true floor. Details in [docs/SECURITY.md](docs/SECURITY.md).
 
+## Prior art
+
+[docs/PRIOR_ART.md](docs/PRIOR_ART.md) compares Antibody with Charm Alpha Vaults, Gamma, Arrakis,
+Steer and Bunni v2 from their contracts and docs. Arrakis already bounds what a rebalance may lose
+at an oracle price, and we do not claim that idea. We found none of the five that pays its manager
+for beating a benchmark, scores the result into capacity, or values the vault at a record written by
+its own pools' hook. Gamma's January 2024 loss (deposits priced at a pushed spot price, behind a
+guard set too loose) is the failure Antibody's valuation is built against.
+
 ## Known limitations
 
 - **The benchmark is the vault's own frozen positions.** It measures whether the curator's moves

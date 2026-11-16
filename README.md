@@ -75,6 +75,9 @@ Solid arrows change state; dotted arrows are reads. The hook writes the price re
 push inside one transaction. The registry is written only by an enrolled vault reporting its own
 measured result; the curator never touches it.
 
+**How it differs from Charm, Gamma, Arrakis, Steer and Bunni**, each claim cited to their code or
+docs, including what they already do and Antibody does not: [docs/PRIOR_ART.md](docs/PRIOR_ART.md).
+
 ## Proof
 
 - **Live on Unichain Sepolia.** A hook, three fee-tier pools, a factory, a registry and three vaults
@@ -398,7 +401,7 @@ frontend/
   src/pages/                        Vaults, VaultDetail, Overview, Try it, Attack, How, Verify
   e2e/                              browser tests against the live chain; e2e/demo records the video
 research/                           mainnet sandwich scans, precision fixtures, backtest (one real day)
-docs/                               GAS.md, SECURITY.md, CURATOR_BOT.md, slither-report.json
+docs/                               GAS.md, SECURITY.md, CURATOR_BOT.md, PRIOR_ART.md, slither-report.json
 video/                              the demo and pitch video pipelines (script, voice, assembly)
 scripts/check-bytecode.sh           every deployed contract against this repository
 ```
