@@ -18,55 +18,87 @@
 # each is curated by the key whose address the vault names as curator.
 #
 # Usage (from contracts/):  script/demo/keeper.sh
+#
+# Runs anywhere Foundry does. Keys and settings come from the environment, or from contracts/.env when
+# there is one (a hosted runner sets them as service variables instead; see contracts/Dockerfile).
+# Every chain read is retried and validated, and a step that fails is skipped, never fatal: a network
+# blip must not stop the market a judge is looking at.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-set -a; . ./.env; set +a
+if [ -f ./.env ]; then set -a; . ./.env; set +a; fi
 
-RPC="${UNICHAIN_SEPOLIA_RPC_URL:-https://sepolia.unichain.org}"
+RPC="${KEEPER_RPC_URL:-${UNICHAIN_SEPOLIA_RPC_URL:-https://unichain-sepolia-rpc.publicnode.com}}"
 FLOW_EVERY=${FLOW_EVERY:-20}
 ARB_EVERY=${ARB_EVERY:-3}
 CURATE_EVERY=${CURATE_EVERY:-30}
-CHAIN=$(cast chain-id --rpc-url "$RPC")
-DEPLOYMENT="deployments/curation-$CHAIN.json"
-[ -f "$DEPLOYMENT" ] || { echo "no $DEPLOYMENT — run 10_DeployCuration first"; exit 1; }
-REGISTRY=$(python3 -c "import json;print(json.load(open('$DEPLOYMENT'))['registry'])")
 
 : "${FLOW_KEY:?set FLOW_KEY}"; : "${ARB_KEY:?set ARB_KEY}"
 read -r -a CURATORS <<< "${CURATOR_KEYS:-}"
 
+log() { echo "[$(date -u +%FT%TZ)] $*"; }
+is_addr() { [[ "$1" =~ ^0x[0-9a-fA-F]{40}$ ]]; }
+is_uint() { [[ "$1" =~ ^[0-9]+$ ]]; }
+
+# A read, retried three times; prints the first field of the answer, or nothing.
+read_chain() {
+  local out
+  for _ in 1 2 3; do
+    if out=$("$@" --rpc-url "$RPC" 2>/dev/null) && [ -n "$out" ]; then
+      echo "$out" | awk 'NR==1 {print $1}'
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+until CHAIN=$(read_chain cast chain-id) && is_uint "$CHAIN"; do log "waiting for $RPC"; sleep 15; done
+DEPLOYMENT="deployments/curation-$CHAIN.json"
+[ -f "$DEPLOYMENT" ] || { log "no $DEPLOYMENT: run 10_DeployCuration first"; exit 1; }
+REGISTRY=$(grep -oE '"registry"[[:space:]]*:[[:space:]]*"0x[0-9a-fA-F]{40}"' "$DEPLOYMENT" | grep -oE '0x[0-9a-fA-F]{40}')
+is_addr "$REGISTRY" || { log "no registry in $DEPLOYMENT"; exit 1; }
+
+# Curator keys resolved to addresses once, not on every pass.
+declare -a CURATOR_ADDRS=()
+for key in "${CURATORS[@]}"; do CURATOR_ADDRS+=("$(cast wallet address --private-key "$key")"); done
+
 run() { forge script "$@" --rpc-url "$RPC" --broadcast --slow 2>&1 | grep -E "^  [a-zA-Z]|Error|revert" | grep -v "Sensitive\|saved"; }
 
 curate_all() {
-  local n; n=$(cast call "$REGISTRY" 'vaultCount()(uint256)' --rpc-url "$RPC")
+  local n; n=$(read_chain cast call "$REGISTRY" 'vaultCount()(uint256)') && is_uint "$n" || { log "registry unreadable; skipping"; return; }
   for ((i = 0; i < n; i++)); do
-    local vault curator
-    vault=$(cast call "$REGISTRY" 'vaultAt(uint256)(address)' "$i" --rpc-url "$RPC")
-    curator=$(cast call "$vault" 'curator()(address)' --rpc-url "$RPC")
-    local ends now
-    ends=$(( $(cast call "$vault" 'epochStart()(uint64)' --rpc-url "$RPC" | awk '{print $1}') + $(cast call "$vault" 'epochLength()(uint32)' --rpc-url "$RPC" | awk '{print $1}') ))
-    now=$(cast block latest -f timestamp --rpc-url "$RPC")
-    if ((now >= ends)); then
-      echo "[$(date +%T)] settle $vault"
+    local vault curator start length now
+    vault=$(read_chain cast call "$REGISTRY" 'vaultAt(uint256)(address)' "$i") && is_addr "$vault" || continue
+    curator=$(read_chain cast call "$vault" 'curator()(address)') && is_addr "$curator" || continue
+
+    # Settle a finished period (anyone may), so the registry keeps recording.
+    start=$(read_chain cast call "$vault" 'epochStart()(uint64)')
+    length=$(read_chain cast call "$vault" 'epochLength()(uint32)')
+    now=$(read_chain cast block latest -f timestamp)
+    if is_uint "$start" && is_uint "$length" && is_uint "$now" && ((now >= start + length)); then
+      log "settle $vault"
       run script/12_Keeper.s.sol --sig 'settle(address)' "$vault" --private-key "$ARB_KEY"
     fi
-    for key in "${CURATORS[@]}"; do
-      if [ "$(cast wallet address "$key")" = "$curator" ]; then
-        echo "[$(date +%T)] curate $vault"
-        run script/12_Keeper.s.sol --sig 'curate(address)' "$vault" --private-key "$key"
+
+    for k in "${!CURATORS[@]}"; do
+      if [ "${CURATOR_ADDRS[$k]}" = "$curator" ]; then
+        log "curate $vault"
+        run script/12_Keeper.s.sol --sig 'curate(address)' "$vault" --private-key "${CURATORS[$k]}"
       fi
     done
   done
 }
 
+log "keeper on chain $CHAIN, registry $REGISTRY, ${#CURATORS[@]} curator key(s)"
 step=0
 while true; do
   step=$((step + 1))
-  echo "[$(date +%T)] flow #$step"
+  log "flow #$step"
   run script/12_Keeper.s.sol --sig 'flow(uint256)' "$RANDOM$step" --private-key "$FLOW_KEY"
   if ((step % ARB_EVERY == 0)); then
-    echo "[$(date +%T)] arbitrage"
+    log "arbitrage"
     run script/12_Keeper.s.sol --sig 'arbitrage()' --private-key "$ARB_KEY"
   fi
-  ((step % CURATE_EVERY == 0)) && curate_all
+  if ((step % CURATE_EVERY == 0)); then curate_all; fi
   sleep "$FLOW_EVERY"
 done

@@ -36,7 +36,8 @@ another as PoolManager claims, in one transaction, with no swap.
 ## Proof
 
 - **Live on Unichain Sepolia.** A hook, three fee-tier pools, a factory, a registry and two vaults
-  with different curators, kept trading by bots in `contracts/script/demo/keeper.sh`.
+  with different curators, kept trading around the clock by `contracts/script/demo/keeper.sh`,
+  running as a service on Railway: ordinary flow, arbitrage, curation, and settling each period.
   `scripts/check-bytecode.sh` shows every deployed contract matches this repository byte for byte.
 - **The registry is acting on real results.** Both vaults have settled a period on chain. Each curator
   trailed its benchmark, so the registry cut its capacity (Tight to 0.91×, Wide to 0.84×). The keeper
@@ -95,6 +96,7 @@ cd frontend && E2E_PRIVATE_KEY=0x… pnpm e2e                 # 24 tests
 
 # keep the testnet market alive, and settle periods as they end
 cd contracts && script/demo/keeper.sh                       # keys in .env, see .env.example
+# (the live deployment's keeper runs as a Railway service built from contracts/Dockerfile)
 
 # the demo video, recorded live with real MetaMask
 DEMO_FUNDER_KEY=0x… video/make.sh [your-voice.m4a]          # video/README.md

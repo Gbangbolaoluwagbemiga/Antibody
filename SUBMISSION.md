@@ -106,4 +106,6 @@ These were found by our own tests, and each is fixed with a regression test.
 
 - Frontend: `cd frontend && pnpm install && pnpm dev`, then open `#/vaults`. Mint test tUSDC, deposit,
   exit, move between curators, settle a period.
-- Keep the testnet market alive: `contracts/script/demo/keeper.sh` (see `.env.example`).
+- The testnet market is kept alive around the clock by `contracts/script/demo/keeper.sh`, running as
+  a Railway service (`contracts/Dockerfile`): ordinary flow, arbitrage, curation, and settling each
+  period as it ends. To run it yourself, see `.env.example`.

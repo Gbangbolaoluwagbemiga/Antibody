@@ -1,0 +1,17 @@
+# Uploaded to Railway to build the keeper. Never secrets, never build output.
+.env
+.env.*
+!.env.example
+out/
+cache/
+broadcast/
+deployments/backtest-*
+deployments/gas-report.json
+
+# The libraries' docs, CI, history and audit material. Their test folders stay: sources import
+# helpers from them (v4-core's test/utils, solmate's src/test/utils/mocks).
+lib/**/docs/
+lib/**/.github/
+lib/**/.git
+lib/**/certora/
+lib/**/audits/
