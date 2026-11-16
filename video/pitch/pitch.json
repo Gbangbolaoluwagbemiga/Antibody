@@ -9,20 +9,20 @@
       "text": "Your liquidity manager is up twelve percent. ETH is up fifteen. They still got paid."
     },
     {
-      "id": "p02-spot",
-      "anim": "spot",
-      "text": "And if a vault prices itself at spot, one swap can move its share price."
-    },
-    {
       "id": "p03-benchmark",
       "anim": "benchmark",
-      "text": "Antibody scores each curator against the vault's own book, frozen at the start of the period. They're paid only on the gap."
+      "text": "Antibody scores each curator against the vault's own book, frozen at the period start. They're paid only on the gap."
     },
     {
       "id": "p04-record",
       "anim": "record",
       "text": "Everything is valued at a price record our v4 hook writes each block. Push the price, and the vault won't trade.",
       "say": "Everything is valued at a price record our vee four hook writes each block. Push the price, and the vault won't trade."
+    },
+    {
+      "id": "p04b-sandwich",
+      "anim": "sandwich",
+      "text": "The same hook still stops sandwiches: the closing trade pays up to five percent, so the attack loses money."
     },
     {
       "id": "p05-live",
@@ -35,7 +35,7 @@
         1240,
         698
       ],
-      "text": "It's live on Unichain. Three curators compete, and one never touches its book: the control.",
+      "text": "Live on Unichain: three curators compete, and one never touches its book, as the control.",
       "window": [
         0,
         12
@@ -78,7 +78,7 @@
     {
       "id": "p08-capacity",
       "anim": "capacity",
-      "text": "Each period becomes a score that sets how much capital a curator may run. No votes, no admin key."
+      "text": "Each period's score sets how much a curator may manage. No votes, no admin key."
     },
     {
       "id": "p09-open",
@@ -91,7 +91,7 @@
         1240,
         698
       ],
-      "text": "Anyone can open a vault and compete. The page checks its code with the factory first.",
+      "text": "Anyone can open a vault and compete, checked against the factory first.",
       "window": [
         6.0,
         12.3

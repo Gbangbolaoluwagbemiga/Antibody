@@ -190,6 +190,45 @@ scenes.record = (t, D) => {
   return s;
 };
 
+/* 4b. The sandwich: three trades in one block; the hook recognises the closing leg and charges it. */
+scenes.sandwich = (t, D) => {
+  const p = t / D;
+  const steps = [
+    { who: "Attacker", what: "buys first", col: C.bad, at: 0.04 },
+    { who: "Victim", what: "a vault exit", col: C.accent, at: 0.16 },
+    { who: "Attacker", what: "sells back", col: C.bad, at: 0.28 },
+  ];
+  let s = eyebrow("The same hook stops sandwiches");
+  s += txt(160, 225, "one block", { size: 30, fill: C.faint, mono: true });
+  s += `<line x1="160" y1="250" x2="1060" y2="250" stroke="${C.line}" stroke-width="2"/>`;
+  steps.forEach((st, i) => {
+    const a = out(span(p, st.at, st.at + 0.1)), y = 285 + i * 150;
+    s += `<g opacity="${a}" transform="translate(${160 + (1 - a) * -50},${y})">${rect(0, 0, 900, 120, { stroke: st.col, sw: 3 })}
+          ${txt(40, 58, (i + 1) + ".  " + st.who, { size: 40, weight: 700, fill: st.col })}
+          ${txt(40, 98, st.what, { size: 30, fill: C.muted })}</g>`;
+  });
+  // the hook's verdict on the closing leg
+  const v = out(span(p, 0.40, 0.50));
+  s += `<g opacity="${v}" transform="translate(700,${600 - (1 - v) * 20}) rotate(-6)">
+          ${rect(0, 0, 330, 104, { fill: "none", stroke: C.warn, sw: 5, r: 18 })}
+          ${txt(165, 46, "caught", { size: 38, anchor: "middle", fill: C.warn, weight: 700 })}
+          ${txt(165, 86, "fee up to 5%", { size: 30, anchor: "middle", fill: C.warn, weight: 700 })}</g>`;
+  // what each side lost, from the repository's test
+  const k = ease(span(p, 0.55, 0.80)), w = out(span(p, 0.52, 0.60));
+  const max = 620;
+  s += `<g opacity="${w}" transform="translate(1180,300)">
+          ${txt(0, 0, "who lost what", { size: 30, fill: C.faint })}
+          ${txt(0, 70, "Victim", { size: 38, weight: 700 })}
+          ${rect(0, 92, (max / 11.6) * k, 56, { fill: C.muted, r: 10 })}
+          ${txt((max / 11.6) * k + 20, 132, "1×", { size: 38, weight: 700, mono: true, fill: C.muted })}
+          ${txt(0, 230, "Attacker", { size: 38, weight: 700, fill: C.bad })}
+          ${rect(0, 252, max * k, 56, { fill: C.bad, r: 10 })}
+          ${txt(Math.min(max * k + 20, max - 120), 292 + (k > 0.85 ? 70 : 0), (11.6 * k).toFixed(1) + "×", { size: 44, weight: 700, mono: true, fill: C.bad })}
+          ${txt(0, 440, "from AntibodyExitSandwich.t.sol", { size: 24, fill: C.faint, mono: true, op: out(span(p, 0.8, 0.9)) })}</g>`;
+  s += txt(160, 820, "The attack loses money.", { size: 60, weight: 700, op: out(span(p, 0.80, 0.90)) });
+  return s;
+};
+
 /* 5. Results become capacity: beat the benchmark and grow, trail it and shrink. No votes. */
 scenes.capacity = (t, D) => {
   const p = t / D;

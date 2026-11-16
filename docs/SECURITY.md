@@ -31,7 +31,7 @@ invisible to the record until a later block, and the vault refuses to act while 
 100 ticks (≈1%) from it.
 
 `contracts/test/AntibodyExitSandwich.t.sol` sandwiches a vault exit as hard as the guard allows: the
-leaver gives up 0.54% and the attacker loses fourteen times that. A front-run past the band makes the
+leaver gives up 0.57% and the attacker loses more than eleven times that. A front-run past the band makes the
 exit revert, and an in-kind exit leaves nothing to trade against.
 
 ## Identity

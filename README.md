@@ -28,7 +28,7 @@ vault.
 
 **The pools are protected by the same hook.** Antibody detects sandwich patterns on chain and prices
 the exit leg at up to 5%, paid to LPs. A sandwich on a vault's own exit loses money: in the
-repository's test, the leaver gave up 0.54% and the attacker lost fourteen times that.
+repository's test, the leaver gave up 0.57% and the attacker lost more than eleven times that.
 
 **Switching curators costs nothing to trade.** The migrator moves a holder's slice from one vault to
 another as PoolManager claims, in one transaction, with no swap.

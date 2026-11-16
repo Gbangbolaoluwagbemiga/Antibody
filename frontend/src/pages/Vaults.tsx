@@ -130,7 +130,7 @@ export function Vaults() {
             </div>
             <div>
               <dt>A sandwich on an exit loses money.</dt>
-              <dd>The front-run is capped by the 1% guard; the back-run is recognised by Antibody and charged its 5% ceiling. In the repository's test, the leaver gave up 0.54% and the attacker lost fourteen times that.</dd>
+              <dd>The front-run is capped by the 1% guard; the back-run is recognised by Antibody and charged its 5% ceiling. In the repository's test, the leaver gave up 0.57% and the attacker lost more than eleven times that.</dd>
             </div>
             <div>
               <dt>Moving between curators needs no swap.</dt>

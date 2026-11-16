@@ -48,13 +48,13 @@ node video/pitch/build.mjs --from path/to/your-pitch-take.m4a   # needs a demo r
 | # | On screen | Say |
 |---|---|---|
 | 1 | Animation: hook | Your liquidity manager is up twelve percent. ETH is up fifteen. They still got paid. |
-| 2 | Animation: spot | And if a vault prices itself at spot, one swap can move its share price. |
-| 3 | Animation: benchmark | Antibody scores each curator against the vault's own book, frozen at the start of the period. They're paid only on the gap. |
-| 4 | Animation: record | Everything is valued at a price record our v4 hook writes each block. Push the price, and the vault won't trade. |
-| 5 | Live footage: 05-leaderboard | It's live on Unichain. Three curators compete, and one never touches its book: the control. |
+| 2 | Animation: benchmark | Antibody scores each curator against the vault's own book, frozen at the period start. They're paid only on the gap. |
+| 3 | Animation: record | Everything is valued at a price record our v4 hook writes each block. Push the price, and the vault won't trade. |
+| 4 | Animation: sandwich | The same hook still stops sandwiches: the closing trade pays up to five percent, so the attack loses money. |
+| 5 | Live footage: 05-leaderboard | Live on Unichain: three curators compete, and one never touches its book, as the control. |
 | 6 | Live footage: 09-deposit | Here's a real MetaMask deposit: one thousand test USDC, priced at the record, never at spot. |
 | 7 | Live footage: 13-move | Switching curators takes one transaction, and no swap. |
-| 8 | Animation: capacity | Each period becomes a score that sets how much capital a curator may run. No votes, no admin key. |
-| 9 | Live footage: 15-open | Anyone can open a vault and compete. The page checks its code with the factory first. |
+| 8 | Animation: capacity | Each period's score sets how much a curator may manage. No votes, no admin key. |
+| 9 | Live footage: 15-open | Anyone can open a vault and compete, checked against the factory first. |
 | 10 | Animation: proof | Two hundred and twenty-eight tests, a real mainnet day replayed, live around the clock. |
 | 11 | Closing card | Antibody. Paid for skill, not for the market. |
