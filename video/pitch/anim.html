@@ -1,0 +1,242 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+  :root { --bg:#0F1220; --surface:#181C30; --line:#2A3050; --text:#F4F3EE; --muted:#BEC2D6; --faint:#8D92AB;
+          --accent:#8B7CFF; --good:#3DD68C; --bad:#FF6B6B; --warn:#FFB547; }
+  html,body { margin:0; width:1920px; height:1080px; overflow:hidden; background:var(--bg); color:var(--text);
+              font-family:'Space Grotesk',sans-serif; }
+  svg { position:absolute; inset:0; width:1920px; height:1080px; }
+  .mono { font-family:'JetBrains Mono',monospace; }
+</style>
+</head>
+<body>
+<svg id="s" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+/*
+ * The pitch's animated scenes. Each scene is a pure function of time: render(scene, t, D) draws the
+ * frame at t seconds of a scene lasting D seconds, so build.mjs can capture any frame exactly.
+ * Captions are added by build.mjs; nothing here sits in the bottom 220px.
+ */
+const S = document.getElementById("s");
+const C = { bg:"#0F1220", surface:"#181C30", line:"#2A3050", text:"#F4F3EE", muted:"#BEC2D6", faint:"#8D92AB",
+            accent:"#8B7CFF", good:"#3DD68C", bad:"#FF6B6B", warn:"#FFB547" };
+
+// ── helpers ──
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const out = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const span = (p, a, b) => clamp((p - a) / (b - a));           // 0→1 as p goes a→b
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const txt = (x, y, s, o = {}) =>
+  `<text x="${x}" y="${y}" fill="${o.fill ?? C.text}" font-size="${o.size ?? 40}" font-weight="${o.weight ?? 500}"
+    text-anchor="${o.anchor ?? "start"}" opacity="${o.op ?? 1}" font-family="${o.mono ? "JetBrains Mono" : "Space Grotesk"}"
+    ${o.ls ? `letter-spacing="${o.ls}"` : ""}>${esc(s)}</text>`;
+const rect = (x, y, w, h, o = {}) =>
+  `<rect x="${x}" y="${y}" width="${Math.max(0, w)}" height="${Math.max(0, h)}" rx="${o.r ?? 18}" fill="${o.fill ?? C.surface}"
+    stroke="${o.stroke ?? "none"}" stroke-width="${o.sw ?? 2}" opacity="${o.op ?? 1}"/>`;
+const path = (pts, o = {}) => pts.length < 2 ? "" :
+  `<path d="M${pts.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" L")}" fill="none" stroke="${o.stroke ?? C.text}"
+    stroke-width="${o.sw ?? 5}" stroke-linejoin="round" stroke-linecap="round" opacity="${o.op ?? 1}"
+    ${o.dash ? `stroke-dasharray="${o.dash}"` : ""}/>`;
+const eyebrow = (s, op = 1) => txt(160, 150, s.toUpperCase(), { size: 30, weight: 700, fill: C.accent, ls: 4, op });
+// A smooth deterministic wiggle, so price paths look like markets but never change between renders.
+const wig = (x, seed) => Math.sin(x * 7.1 + seed) * 0.5 + Math.sin(x * 13.7 + seed * 2.3) * 0.3 + Math.sin(x * 23.3 + seed * 0.7) * 0.2;
+
+// ── scenes ──
+const scenes = {};
+
+/* 1. The hook: a vault up 12%, ETH up 15%, the manager paid anyway. (An illustration, labelled.) */
+scenes.hook = (t, D) => {
+  const p = t / D;
+  const a = out(span(p, 0.02, 0.30)), b = out(span(p, 0.30, 0.55)), c = out(span(p, 0.60, 0.72)), q = out(span(p, 0.74, 0.88));
+  const card = (y, label, val, color, k) => `
+    <g transform="translate(${160 + (1 - k) * -60},${y})" opacity="${k}">
+      ${rect(0, 0, 1000, 190, { fill: C.surface })}
+      ${txt(48, 80, label, { size: 40, fill: C.muted })}
+      ${txt(48, 150, "+" + val.toFixed(1) + "%", { size: 76, weight: 700, fill: color, mono: true })}
+    </g>`;
+  let s = eyebrow("An example", 0.8 * a);
+  s += card(220, "Your LP vault, managed", 12 * a, C.good, a);
+  s += card(450, "ETH, doing nothing", 15 * b, C.text, b);
+  // the fee stamp
+  s += `<g transform="translate(1290,330) rotate(-8) scale(${0.6 + 0.4 * c})" opacity="${c}">
+          ${rect(0, 0, 470, 150, { fill: "none", stroke: C.warn, sw: 6, r: 22 })}
+          ${txt(235, 70, "Manager fee", { size: 40, anchor: "middle", fill: C.warn, weight: 700 })}
+          ${txt(235, 120, "PAID", { size: 52, anchor: "middle", fill: C.warn, weight: 700, ls: 8 })}
+        </g>`;
+  s += txt(160, 780, "Paid for the market, not for skill.", { size: 64, weight: 700, op: q });
+  return s;
+};
+
+/* 2. Valued at spot: one swap moves the share price; someone deposits cheap and leaves dear. */
+scenes.spot = (t, D) => {
+  const p = t / D;
+  const X0 = 160, X1 = 1300, Y = 560, H = 140;
+  const draw = span(p, 0.0, 0.85);
+  const spikeAt = 0.42;
+  const price = (x) => {
+    const base = wig(x, 1.3) * 0.25;
+    const spike = x > spikeAt ? Math.exp(-Math.pow((x - spikeAt - 0.16) / 0.11, 2)) * 2.1 * (x < spikeAt + 0.02 ? (x - spikeAt) / 0.02 : 1) : 0;
+    return base + spike;
+  };
+  const pts = [];
+  for (let i = 0; i <= 200 * draw; i++) { const x = i / 200; pts.push([X0 + x * (X1 - X0), Y - price(x) * H]); }
+  let s = eyebrow("Today: valued at spot");
+  s += `<line x1="${X0}" y1="${Y + 40}" x2="${X1}" y2="${Y + 40}" stroke="${C.line}" stroke-width="2"/>`;
+  s += txt(X0, Y + 90, "pool price", { size: 30, fill: C.faint });
+  s += path(pts, { stroke: C.text, sw: 6 });
+  const k = out(span(p, spikeAt + 0.03, spikeAt + 0.15));
+  if (draw > spikeAt) {
+    const sx = X0 + (spikeAt + 0.16) * (X1 - X0);
+    s += `<g opacity="${k}">${rect(sx - 150, 170, 300, 74, { fill: C.bad, r: 37 })}${txt(sx, 220, "one swap", { size: 38, anchor: "middle", weight: 700, fill: C.bg })}</g>`;
+  }
+  // share price panel follows spot
+  // The share price follows spot at the head of the line, and remembers the peak it was pushed to.
+  const head = pts.length ? (pts.length - 1) / 200 : 0;
+  let peak = 0;
+  for (let x = 0; x <= head; x += 0.005) peak = Math.max(peak, price(x));
+  const share = 1 + Math.max(0, price(head)) * 0.09;
+  s += `<g transform="translate(1400,300)">${rect(0, 0, 400, 300)}
+        ${txt(40, 70, "Share price", { size: 34, fill: C.muted })}
+        ${txt(40, 160, "$" + share.toFixed(2), { size: 80, weight: 700, mono: true, fill: share > 1.06 ? C.bad : C.text })}
+        ${txt(40, 240, share > 1.06 ? "pushed by one trade" : peak > 1 ? "…and back" : "", { size: 32, fill: share > 1.06 ? C.bad : C.muted, weight: 700 })}</g>`;
+  s += txt(160, 820, "Deposit cheap. Withdraw dear.", { size: 60, weight: 700, op: out(span(p, 0.62, 0.78)) });
+  return s;
+};
+
+/* 3. The benchmark: the vault vs its own positions frozen at the start; the fee is only the gap. */
+scenes.benchmark = (t, D) => {
+  const p = t / D;
+  const X0 = 160, X1 = 1130, Y = 600, H = 260;
+  const draw = ease(span(p, 0.08, 0.70));
+  const market = (x) => wig(x * 0.9, 0.4) * 0.35 + x * 0.55;           // what both share: the market
+  const bench = (x) => market(x);
+  const vault = (x) => market(x) + Math.pow(x, 1.4) * 0.42;            // the curator's edge, growing
+  const pb = [], pv = [];
+  for (let i = 0; i <= 240 * draw; i++) {
+    const x = i / 240, px = X0 + x * (X1 - X0);
+    pb.push([px, Y - bench(x) * H]); pv.push([px, Y - vault(x) * H]);
+  }
+  let s = eyebrow("Antibody: measured against doing nothing");
+  s += `<line x1="${X0}" y1="${Y + 60}" x2="${X1}" y2="${Y + 60}" stroke="${C.line}" stroke-width="2"/>`;
+  s += txt(X0, Y + 110, "period start", { size: 28, fill: C.faint }) + txt(X1, Y + 110, "period end", { size: 28, fill: C.faint, anchor: "end" });
+  // the frozen book, at the start
+  const f = out(span(p, 0.0, 0.10));
+  s += `<g opacity="${f}">${rect(X0 - 10, 190, 470, 64, { fill: C.surface, r: 32 })}${txt(X0 + 225, 233, "❄  positions frozen", { size: 32, anchor: "middle", fill: C.muted })}</g>`;
+  // shaded gap
+  if (pv.length > 2 && p > 0.55) {
+    const g = out(span(p, 0.55, 0.72));
+    const poly = pv.concat([...pb].reverse()).map((q) => q.join(",")).join(" ");
+    s += `<polygon points="${poly}" fill="${C.accent}" opacity="${0.22 * g}"/>`;
+  }
+  s += path(pb, { stroke: C.faint, sw: 5, dash: "14 12" });
+  s += path(pv, { stroke: C.accent, sw: 7 });
+  if (pv.length) {
+    const e = pv[pv.length - 1], b = pb[pb.length - 1];
+    // Labels keep apart even while the two lines run close together.
+    const gap = Math.max(48, b[1] - e[1]), mid = (e[1] + b[1]) / 2;
+    s += txt(e[0] + 24, mid - gap / 2 + 4, "vault, curated", { size: 34, fill: C.accent, weight: 700, op: out(span(p, 0.2, 0.3)) });
+    s += txt(b[0] + 24, mid + gap / 2 + 20, "same book, untouched", { size: 34, fill: C.faint, op: out(span(p, 0.2, 0.3)) });
+  }
+  // the fee bracket
+  const k = out(span(p, 0.70, 0.82));
+  if (k > 0) {
+    const e = [X1, Y - vault(1) * H], b = [X1, Y - bench(1) * H];
+    const bx = X1 + 450, mid = (e[1] + b[1]) / 2;
+    s += `<g opacity="${k}"><path d="M${bx},${e[1]} h24 V${b[1]} h-24" fill="none" stroke="${C.good}" stroke-width="5"/>
+          ${txt(bx + 50, mid - 10, "the edge", { size: 44, fill: C.good, weight: 700 })}
+          ${txt(bx + 50, mid + 36, "the only part", { size: 30, fill: C.muted })}
+          ${txt(bx + 50, mid + 72, "the fee is paid on", { size: 30, fill: C.muted })}</g>`;
+  }
+  return s;
+};
+
+/* 4. The price record: spot is pushed, the record barely moves, the vault refuses to act. */
+scenes.record = (t, D) => {
+  const p = t / D;
+  const X0 = 160, X1 = 1320, Y = 520, H = 120;
+  const draw = span(p, 0.0, 0.88);
+  const pushAt = 0.38, back = 0.66;
+  const spot = (x) => wig(x, 2.2) * 0.22 + (x > pushAt && x < back ? Math.min(1, (x - pushAt) / 0.02) * 1.9 : 0);
+  // The record follows the market a beat behind, and creeps only slightly toward a pushed price.
+  const creep = (x) => x <= pushAt ? 0 : x < back ? Math.min(0.2, (x - pushAt) * 0.8) : Math.max(0, 0.2 * (1 - (x - back) / 0.12));
+  const record = (x) => wig(Math.max(0, x - 0.015), 2.2) * 0.2 + creep(x);
+  const ps = [], pr = [];
+  let paused = false;
+  for (let i = 0; i <= 220 * draw; i++) {
+    const x = i / 220, px = X0 + x * (X1 - X0);
+    ps.push([px, Y - spot(x) * H]); pr.push([px, Y - record(x) * H]);
+  }
+  const xNow = ps.length / 221;
+  paused = xNow > pushAt + 0.01 && xNow < back;
+  let s = eyebrow("Valued at a record our hook writes every block");
+  // the ±1% band around the record
+  const band = pr.map((q) => [q[0], q[1] - 70]).concat([...pr].reverse().map((q) => [q[0], q[1] + 70]));
+  if (band.length > 2) s += `<polygon points="${band.map((q) => q.join(",")).join(" ")}" fill="${C.accent}" opacity="0.12"/>`;
+  s += path(pr, { stroke: C.accent, sw: 7 });
+  s += path(ps, { stroke: C.text, sw: 4, op: 0.9 });
+  const l = out(span(p, 0.06, 0.16));
+  s += `<g opacity="${l}">${txt(X0, 760, "— spot", { size: 32, fill: C.text })}${txt(X0 + 190, 760, "— price record", { size: 32, fill: C.accent, weight: 700 })}${txt(X0 + 520, 760, "▮ 1% guard", { size: 32, fill: C.accent, op: 0.6 })}</g>`;
+  // the vault
+  const col = paused ? C.bad : C.good;
+  s += `<g transform="translate(1420,300)">${rect(0, 0, 380, 300, { stroke: col, sw: 4 })}
+        ${txt(190, 90, "Vault", { size: 40, anchor: "middle", fill: C.muted })}
+        ${txt(190, 175, paused ? "🔒 PAUSED" : "OPEN", { size: 58, anchor: "middle", weight: 700, fill: col })}
+        ${txt(190, 245, paused ? "refuses to trade" : "trades at the record", { size: 30, anchor: "middle", fill: C.muted })}</g>`;
+  if (xNow > pushAt) s += `<g opacity="${out(span(p, pushAt + 0.02, pushAt + 0.1))}">${rect(X0 + pushAt * (X1 - X0) - 40, 170, 330, 70, { fill: C.bad, r: 35 })}${txt(X0 + pushAt * (X1 - X0) + 125, 218, "price pushed", { size: 36, anchor: "middle", weight: 700, fill: C.bg })}</g>`;
+  return s;
+};
+
+/* 5. Results become capacity: beat the benchmark and grow, trail it and shrink. No votes. */
+scenes.capacity = (t, D) => {
+  const p = t / D;
+  const rows = [
+    { name: "Curator A", sub: "beats its benchmark", to: 3.4, col: C.good },
+    { name: "Curator B", sub: "matches it", to: 1.0, col: C.muted },
+    { name: "Curator C", sub: "trails it", to: 0.25, col: C.bad },
+  ];
+  const k = ease(span(p, 0.18, 0.75));
+  const X = 620, W = 1000, maxX = 4;
+  let s = eyebrow("Every period becomes a score");
+  s += txt(X, 250, "capital the vault may take", { size: 30, fill: C.faint });
+  rows.forEach((r, i) => {
+    const y = 300 + i * 150, v = 1 + (r.to - 1) * k, a = out(span(p, 0.03 + i * 0.05, 0.15 + i * 0.05));
+    s += `<g opacity="${a}">${txt(160, y + 55, r.name, { size: 44, weight: 700 })}${txt(160, y + 100, r.sub, { size: 30, fill: C.faint })}
+          ${rect(X, y + 20, W, 70, { fill: C.surface, r: 14 })}
+          ${rect(X, y + 20, (W * v) / maxX, 70, { fill: r.col, r: 14, op: 0.9 })}
+          ${txt(X + (W * v) / maxX + 22, y + 72, v.toFixed(2) + "×", { size: 40, weight: 700, mono: true, fill: r.col })}</g>`;
+  });
+  s += `<line x1="${X + W / maxX}" y1="300" x2="${X + W / maxX}" y2="760" stroke="${C.faint}" stroke-width="2" stroke-dasharray="6 8"/>`;
+  s += txt(X + W / maxX, 790, "base", { size: 26, fill: C.faint, anchor: "middle" });
+  s += txt(160, 860, "From 0.25× to 10×. No votes. No admin key.", { size: 46, weight: 700, op: out(span(p, 0.72, 0.85)) });
+  return s;
+};
+
+/* 6. The proof, counted up. */
+scenes.proof = (t, D) => {
+  const p = t / D;
+  const items = [
+    { n: 228, f: (v) => Math.round(v).toString(), l: "contract tests passing" },
+    { n: 8262, f: (v) => Math.round(v).toLocaleString("en-US"), l: "real mainnet swaps replayed" },
+    { n: 52, f: (v) => Math.round(v) + " / 52", l: "ERC-4626 standard tests" },
+    { n: 1, f: () => "24/7", l: "live on Unichain, kept trading" },
+  ];
+  let s = eyebrow("Live, and checked");
+  items.forEach((it, i) => {
+    const x = 160 + (i % 2) * 820, y = 230 + Math.floor(i / 2) * 280;
+    const a = out(span(p, 0.05 + i * 0.1, 0.25 + i * 0.1)), v = it.n * ease(span(p, 0.05 + i * 0.1, 0.45 + i * 0.1));
+    s += `<g opacity="${a}" transform="translate(${x},${y + (1 - a) * 30})">${rect(0, 0, 760, 230)}
+          ${txt(48, 120, it.f(v), { size: 92, weight: 700, mono: true, fill: C.accent })}
+          ${txt(48, 185, it.l, { size: 36, fill: C.muted })}</g>`;
+  });
+  return s;
+};
+
+window.SCENES = Object.keys(scenes);
+window.render = (name, t, D) => { S.innerHTML = scenes[name](t, D); };
+</script>
+</body>
+</html>

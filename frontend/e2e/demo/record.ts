@@ -152,10 +152,12 @@ test("record the walkthrough", async ({ browser }) => {
   });
 
   await scene("05-leaderboard", async () => {
-    await human.hover(page.locator("tbody tr").nth(0).locator("td").nth(1), 1_000);
-    await sleep(1_400);
-    await human.hover(page.locator("tbody tr").nth(1).locator("td").nth(2), 900);
-    await sleep(1_800);
+    for (let i = 0; i < vaults.length; i++) {
+      await human.hover(page.locator("tbody tr").nth(i).locator("td").nth(1), 800);
+      await sleep(700);
+    }
+    await human.hover(page.locator("tbody tr", { hasText: "Passive" }).locator("td").nth(2), 900);
+    await sleep(2_000);
     await human.hover(page.locator("tbody tr").nth(0).locator("td").nth(6), 1_000);
     await sleep(1_200);
     await human.hover(page.locator("tbody tr").nth(0).locator("td").nth(7), 800);
@@ -265,7 +267,21 @@ test("record the walkthrough", async ({ browser }) => {
     await human.hover(page.locator(".ws-balance"), 700);
   });
 
-  await scene("15-verify", async () => {
+  await scene("15-open", async () => {
+    await human.click(page.locator(".sidebar-nav a", { hasText: "Open a vault" }));
+    await expect(page.locator(".chip", { hasText: "vault code matches the factory" })).toBeVisible({ timeout: 20_000 });
+    await human.hover(page.locator(".chip", { hasText: "vault code matches the factory" }), 900);
+    await sleep(900);
+    await human.hover(page.locator(".ov-pools"), 900);
+    await sleep(700);
+    await human.hover(page.locator(".ws-field", { hasText: "Performance fee" }), 700);
+    await sleep(500);
+    await human.click(page.getByRole("button", { name: "Check without sending" }));
+    await expect(page.locator(".ws-result", { hasText: "The factory accepts it" })).toBeVisible({ timeout: 30_000 });
+    await human.hover(page.locator(".ws-result", { hasText: "The factory accepts it" }), 800);
+  });
+
+  await scene("16-verify", async () => {
     await human.click(page.locator(".sidebar-nav a", { hasText: "Verify" }));
     await sleep(700);
     for (const what of ["UHI11 · AntibodyHook", "UHI11 · AntibodyVaultFactory", "UHI11 · CuratorRegistry", "UHI11 · StrategyMigrator"]) {
@@ -274,7 +290,7 @@ test("record the walkthrough", async ({ browser }) => {
     }
   });
 
-  await scene("16-backtest", async () => {
+  await scene("17-backtest", async () => {
     await human.scrollTo(section("A day of real mainnet flow, replayed"), "start");
     await human.hover(section("A day of real mainnet flow, replayed").locator("dt").nth(0), 1_000);
     await sleep(3_500);
@@ -283,7 +299,7 @@ test("record the walkthrough", async ({ browser }) => {
     await human.hover(section("A day of real mainnet flow, replayed").locator("dt").nth(2), 900);
   });
 
-  await scene("17-close", async () => {
+  await scene("18-close", async () => {
     await page.mouse.move(-50, -50);
     await page.setContent(closingCard(script.closingCard), { waitUntil: "load" });
   });

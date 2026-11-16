@@ -1,86 +1,111 @@
 {
   "voice": "Samantha",
-  "rate": 182,
-  "maxSeconds": 90,
+  "rate": 188,
+  "maxSeconds": 62,
   "segments": [
     {
-      "id": "p01",
-      "card": "cover",
-      "text": "Liquidity managers on Uniswap get paid when ETH goes up. That rewards the market, not skill."
+      "id": "p01-hook",
+      "anim": "hook",
+      "text": "Your liquidity manager is up twelve percent. ETH is up fifteen. They still got paid."
     },
     {
-      "id": "p02",
-      "card": "problem",
-      "text": "And when a vault prices itself at spot, one swap can push its share price, and every exit can be sandwiched."
+      "id": "p02-spot",
+      "anim": "spot",
+      "text": "And if a vault prices itself at spot, one swap can move its share price."
     },
     {
-      "id": "p03",
+      "id": "p03-benchmark",
+      "anim": "benchmark",
+      "text": "Antibody scores each curator against the vault's own book, frozen at the start of the period. They're paid only on the gap."
+    },
+    {
+      "id": "p04-record",
+      "anim": "record",
+      "text": "Everything is valued at a price record our v4 hook writes each block. Push the price, and the vault won't trade.",
+      "say": "Everything is valued at a price record our vee four hook writes each block. Push the price, and the vault won't trade."
+    },
+    {
+      "id": "p05-live",
       "footage": [
-        "04-answer",
         "05-leaderboard"
       ],
-      "text": "Antibody fixes this. Every vault is measured against a passive benchmark: its own positions, frozen at the start of each period. Curators are paid only for beating it.",
       "crop": [
-        330,
-        40,
-        1440,
-        810
+        470,
+        360,
+        1240,
+        698
+      ],
+      "text": "It's live on Unichain. Three curators compete, and one never touches its book: the control.",
+      "window": [
+        0,
+        12
       ]
     },
     {
-      "id": "p04",
-      "card": "price",
-      "text": "Everything is valued at a price record our hook writes every block, never at spot. If a pool drifts one percent, the vault refuses to trade."
-    },
-    {
-      "id": "p05",
+      "id": "p06-deposit",
       "footage": [
         "09-deposit"
       ],
-      "text": "Here it is, live on Unichain. A fresh wallet deposits, priced at the record.",
       "crop": [
-        460,
+        480,
         0,
         1440,
         810
+      ],
+      "text": "Here's a real MetaMask deposit: one thousand test USDC, priced at the record, never at spot.",
+      "window": [
+        9.5,
+        18.4
       ]
     },
     {
-      "id": "p06",
+      "id": "p07-move",
       "footage": [
-        "12-in-kind",
         "13-move"
       ],
-      "text": "Exit in kind with no swap at all, or move to another curator in one transaction.",
       "crop": [
-        460,
+        480,
         0,
         1440,
         810
+      ],
+      "text": "Switching curators takes one transaction, and no swap.",
+      "window": [
+        14,
+        20.6
       ]
     },
     {
-      "id": "p07",
-      "card": "capital",
-      "text": "Each period's result becomes a score that decides how much capital a curator may manage."
+      "id": "p08-capacity",
+      "anim": "capacity",
+      "text": "Each period becomes a score that sets how much capital a curator may run. No votes, no admin key."
     },
     {
-      "id": "p08",
-      "card": "sandwich",
-      "text": "The same hook makes sandwiches lose money. On a vault exit, the attacker lost fourteen times what the leaver did."
+      "id": "p09-open",
+      "footage": [
+        "15-open"
+      ],
+      "crop": [
+        470,
+        90,
+        1240,
+        698
+      ],
+      "text": "Anyone can open a vault and compete. The page checks its code with the factory first.",
+      "window": [
+        6.0,
+        12.3
+      ],
+      "speed": 1.8
     },
     {
-      "id": "p09",
-      "card": "changed",
-      "text": "We replayed a real mainnet day through it. It found three bugs, all fixed, and stopped the hook taxing ordinary whales."
+      "id": "p10-proof",
+      "anim": "proof",
+      "text": "228 tests, a real mainnet day replayed, live around the clock.",
+      "say": "Two hundred and twenty-eight tests, a real mainnet day replayed, live around the clock."
     },
     {
-      "id": "p10",
-      "card": "verified",
-      "text": "It's live on Unichain Sepolia, and tested end to end."
-    },
-    {
-      "id": "p11",
+      "id": "p11-close",
       "card": "closing",
       "text": "Antibody. Paid for skill, not for the market."
     }

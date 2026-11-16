@@ -16,7 +16,7 @@ The final film is exported at 1.2× speed, voice included.
 | 2 | Landing page, scrolling slowly. | Here is the problem. When you hand your liquidity to an active manager on Uniswap, you have no honest way to know whether they helped. |
 | 3 | Landing page, scrolling on. | If ETH goes up, the vault goes up, and the manager is paid for a market they did not move. And if the vault prices itself at spot, a single swap can push that price, so someone can deposit cheap, withdraw dear, or inflate the manager's fee. |
 | 4 | Click Curated vaults. The vaults page opens. | Antibody fixes this. Every vault is measured against a passive benchmark: its own positions, frozen at the start of each period. The curator is paid only for beating it. |
-| 5 | Cursor moves along the leaderboard rows. | These are two live vaults on Unichain Sepolia, run by two different curators. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin. |
+| 5 | Cursor moves along the three leaderboard rows, ending on Passive. | These are three live vaults on Unichain Sepolia, run by three different curators. One of them never touches its positions, so it is the control the others must beat. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin. |
 | 6 | Scroll to What protects a depositor. | Nothing is valued at spot. Shares, the benchmark and the fee all use a time-weighted price that the Antibody hook records every block. And the same hook makes a sandwich attack on these pools lose money. |
 | 7 | Scroll up, click the Tight vault. | Let's use it. This is the Tight vault: its value, its benchmark, the curator's edge so far, the share price and its capacity, all read live from the chain. |
 | 8 | Click Connect wallet and approve in MetaMask, then Get 50,000 tUSDC and confirm in MetaMask. | I connect a fresh MetaMask wallet, and mint some test USDC. |
@@ -26,12 +26,35 @@ The final film is exported at 1.2× speed, voice included.
 | 12 | 25%, Exit in kind. Confirms. | Or I can exit in kind: my slice of both tokens, with no swap at all, so there is nothing to sandwich. |
 | 13 | Move curator tab. Approve the migrator, then Move to the Wide vault. Both confirm. | Now say I trust the other curator more. The migrator moves my whole position to the Wide vault in one transaction, as Pool Manager claims. No tokens leave the Pool Manager, and no price moves. |
 | 14 | Back to All vaults, open the Wide vault. The balance shows the position. | And here it is, in the Wide vault, worth what it was when it left. |
-| 15 | Click Verify. Scroll through the addresses. | Every contract is listed here, and a script in the repository checks each deployed one against its source. |
-| 16 | Verify page, scrolling to the limitations. | I also replayed a full day of real mainnet USDC and WETH swaps through these contracts. It found three bugs, all now fixed, and it changed how the hook prices large trades, so ordinary whales are no longer taxed. |
-| 17 | Closing card. | Antibody pays curators for skill, not for the market. Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake the score. Thank you for watching. |
+| 15 | Click Open a vault. The form is checked against the factory; click Check without sending. | And anyone can become a curator. This page opens a vault through the factory. It checks its vault code against the hash the factory accepts, and runs the call against the chain before you send anything. |
+| 16 | Click Verify. Scroll through the addresses. | Every contract is listed here, and a script in the repository checks each deployed one against its source. |
+| 17 | Verify page, scrolling to the limitations. | I also replayed a full day of real mainnet USDC and WETH swaps through these contracts. It found three bugs, and it changed how the hook prices large trades, so ordinary whales are no longer taxed. Then the standard ERC-4626 test suite caught one more. All of them are fixed in what you see live. |
+| 18 | Closing card. | Antibody pays curators for skill, not for the market. Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake the score. Thank you for watching. |
 
 Closing card text (shown, not read separately):
 
 - Active liquidity managers get paid for the market, not for their skill, and spot prices can be pushed.
 - *Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake the score.*
 - Thank you for watching.
+
+## Pitch for X (about 60 seconds)
+
+The same way: one take, a clear **two-second pause** between numbered lines. Read with energy; this is the one people scroll past or stop for. Then:
+
+```
+node video/pitch/build.mjs --from path/to/your-pitch-take.m4a   # needs a demo recording in video/build first
+```
+
+| # | On screen | Say |
+|---|---|---|
+| 1 | Animation: hook | Your liquidity manager is up twelve percent. ETH is up fifteen. They still got paid. |
+| 2 | Animation: spot | And if a vault prices itself at spot, one swap can move its share price. |
+| 3 | Animation: benchmark | Antibody scores each curator against the vault's own book, frozen at the start of the period. They're paid only on the gap. |
+| 4 | Animation: record | Everything is valued at a price record our v4 hook writes each block. Push the price, and the vault won't trade. |
+| 5 | Live footage: 05-leaderboard | It's live on Unichain. Three curators compete, and one never touches its book: the control. |
+| 6 | Live footage: 09-deposit | Here's a real MetaMask deposit: one thousand test USDC, priced at the record, never at spot. |
+| 7 | Live footage: 13-move | Switching curators takes one transaction, and no swap. |
+| 8 | Animation: capacity | Each period becomes a score that sets how much capital a curator may run. No votes, no admin key. |
+| 9 | Live footage: 15-open | Anyone can open a vault and compete. The page checks its code with the factory first. |
+| 10 | Animation: proof | Two hundred and twenty-eight tests, a real mainnet day replayed, live around the clock. |
+| 11 | Closing card | Antibody. Paid for skill, not for the market. |

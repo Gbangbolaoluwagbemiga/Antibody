@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * The 90-second pitch for X: deck cards and real footage of the live app, narrated, with burned-in
- * captions (X autoplays muted, so the words must be on screen).
+ * The one-minute pitch for X: animated explainers and real footage of the live app, narrated, with
+ * burned-in captions (X autoplays muted, so the words must be on screen).
  *
- *   node video/pitch/build.mjs            # needs video/build/ from a demo recording (video/make.sh)
+ *   node video/pitch/build.mjs                    # Mac voice
+ *   node video/pitch/build.mjs --from take.m4a    # your own voice: one take, ~2s pause between lines
  *
- * Cards are the pitch deck's own slides (video/pitch/cards). Footage is cut from the demo
- * recording's picture track by scene, sped up to fit its line. Each line plays over its own segment;
- * segments cross-fade. Writes video/out/antibody-pitch-x.mp4 and refuses to exceed maxSeconds.
+ * Needs video/build/ from a demo recording (video/make.sh). Animated segments are drawn by
+ * video/pitch/anim.html, frame by frame. Footage is cut from the demo recording's picture track by
+ * scene, sped up to fit its line, and marked LIVE. Each line plays over its own segment; segments
+ * cross-fade. Writes video/out/antibody-pitch-x.mp4 and refuses to exceed maxSeconds.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -26,7 +28,7 @@ const { chromium } = require("@playwright/test");
 
 const cfg = JSON.parse(readFileSync(join(here, "pitch.json"), "utf8"));
 rmSync(work, { recursive: true, force: true });
-for (const d of ["voice", "caps", "seg"]) mkdirSync(join(work, d), { recursive: true });
+for (const d of ["voice", "caps", "seg", "anim"]) mkdirSync(join(work, d), { recursive: true });
 
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: ["ignore", "pipe", "pipe"] }).toString();
 const ff = (args) => run("ffmpeg", ["-y", "-v", "error", ...args]);
@@ -36,13 +38,39 @@ const XF = 0.35; // cross-fade between segments
 const PAD = 0.45; // breath after each line
 
 // ── 1. narration, one clip per segment ──
+const NORM = ["-ar", "48000", "-ac", "1", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"];
 const dur = {};
-for (const s of cfg.segments) {
-  const aiff = join(work, "voice", `${s.id}.aiff`);
-  run("say", ["-v", cfg.voice, "-r", String(cfg.rate), "-o", aiff, s.say ?? s.text]);
-  ff(["-i", aiff, "-ar", "48000", "-ac", "1", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", join(work, "voice", `${s.id}.wav`)]);
-  dur[s.id] = len(join(work, "voice", `${s.id}.wav`));
+const fromArg = process.argv.indexOf("--from");
+if (fromArg === -1) {
+  for (const s of cfg.segments) {
+    const aiff = join(work, "voice", `${s.id}.aiff`);
+    run("say", ["-v", cfg.voice, "-r", String(cfg.rate), "-o", aiff, s.say ?? s.text]);
+    ff(["-i", aiff, ...NORM, join(work, "voice", `${s.id}.wav`)]);
+  }
+} else {
+  // One human take, split wherever the silence lasts longer than a second (as video/voice.mjs does).
+  const take = process.argv[fromArg + 1];
+  const text = execFileSync("sh", ["-c", 'ffmpeg -i "$1" -af silencedetect=noise=-35dB:d=1.0 -f null - 2>&1', "sh", take]).toString();
+  const starts = [...text.matchAll(/silence_start: ([\d.]+)/g)].map((m) => Number(m[1]));
+  const ends = [...text.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]));
+  const whole = len(take);
+  const speech = [];
+  let cursor = 0;
+  for (let i = 0; i < starts.length; i++) {
+    if (starts[i] - cursor > 0.3) speech.push([cursor, starts[i]]);
+    cursor = ends[i] ?? whole;
+  }
+  if (whole - cursor > 0.3) speech.push([cursor, whole]);
+  if (speech.length !== cfg.segments.length) {
+    speech.forEach(([a, b], i) => console.error(`  ${i + 1}: ${a.toFixed(2)}s – ${b.toFixed(2)}s`));
+    throw new Error(`found ${speech.length} spoken passages, the script has ${cfg.segments.length} lines: leave a clear pause between lines, none inside one`);
+  }
+  cfg.segments.forEach((s, i) => {
+    const start = Math.max(0, speech[i][0] - 0.12);
+    ff(["-ss", String(start), "-t", String(speech[i][1] + 0.2 - start), "-i", take, ...NORM, join(work, "voice", `${s.id}.wav`)]);
+  });
 }
+for (const s of cfg.segments) dur[s.id] = len(join(work, "voice", `${s.id}.wav`));
 const segs = cfg.segments.map((s, i) => {
   const D = dur[s.id] + PAD + (i === cfg.segments.length - 1 ? 1.6 : 0);
   return { ...s, D, V: D + (i === cfg.segments.length - 1 ? 0 : XF) };
@@ -126,6 +154,29 @@ await page.setContent(`<!doctype html><html><head><link rel="stylesheet" href="h
   <div class="n">Antibody</div><div class="l">${c.line}</div><div class="s">${c.sub}</div><div class="k">${c.link}</div></div></body></html>`, { waitUntil: "networkidle" });
 await page.evaluate(() => document.fonts.ready);
 await page.screenshot({ path: join(work, "closing.png") });
+
+// The LIVE badge marked on every piece of real footage.
+await page.setContent(`<!doctype html><html><head><style>
+  html,body{margin:0;background:transparent;width:1920px;height:1080px}
+  .b{position:absolute;left:48px;top:44px;display:flex;align-items:center;gap:14px;padding:12px 22px;border-radius:40px;
+     background:rgba(10,12,24,.85);color:#fff;font:700 30px -apple-system,"Helvetica Neue",Arial,sans-serif;letter-spacing:1px}
+  .d{width:16px;height:16px;border-radius:50%;background:#FF4D4D;box-shadow:0 0 12px #FF4D4D}
+  .s{font-weight:500;color:#BEC2D6;letter-spacing:0}
+  </style></head><body><div class="b"><span class="d"></span>LIVE <span class="s">· Unichain Sepolia · real transactions</span></div></body></html>`);
+await page.screenshot({ path: join(work, "live.png"), omitBackground: true });
+
+// Animated segments, drawn frame by frame by anim.html (each frame is a pure function of time).
+await page.goto("file://" + join(here, "anim.html"), { waitUntil: "networkidle" });
+await page.evaluate(() => document.fonts.ready);
+for (const s of segs.filter((x) => x.anim)) {
+  const dir = join(work, "anim", s.id);
+  mkdirSync(dir, { recursive: true });
+  const n = Math.round(s.V * FPS);
+  for (let f = 0; f < n; f++) {
+    await page.evaluate(([name, t, D]) => window.render(name, t, D), [s.anim, f / FPS, s.D]);
+    await page.screenshot({ path: join(dir, `${String(f).padStart(5, "0")}.jpg`), type: "jpeg", quality: 92 });
+  }
+}
 await browser.close();
 
 // ── 4. one video per segment, captions burned in ──
@@ -134,25 +185,38 @@ for (const s of segs) {
   const frames = Math.round(s.V * FPS);
   const inputs = [];
   let base;
-  if (s.card) {
+  if (s.anim) {
+    inputs.push("-framerate", String(FPS), "-i", join(work, "anim", s.id, "%05d.jpg"));
+    base = `[0:v]fps=${FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration=3,trim=duration=${s.V.toFixed(3)}[b]`;
+  } else if (s.card) {
     const png = s.card === "closing" ? join(work, "closing.png") : join(here, "cards", `${s.card}.png`);
     inputs.push("-i", png);
     // A slow push-in, rendered at 2× and scaled down so it doesn't shimmer.
     base = `[0:v]scale=3840:2160,zoompan=z='1+0.035*on/${frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=1920x1080:fps=${FPS}[b]`;
   } else {
-    const a = sceneAt(s.footage[0]);
-    const b = sceneAfter(s.footage[s.footage.length - 1]);
-    const speed = Math.min(2.4, Math.max(0.85, (b - a) / s.V));
-    inputs.push("-ss", a.toFixed(3), "-t", (speed * s.V + 0.5).toFixed(3), "-i", join(demo, "picture.mp4"));
+    // `window` picks the moment that matters, in seconds from the start of the first scene.
+    const a = sceneAt(s.footage[0]) + (s.window?.[0] ?? 0);
+    const b = s.window ? sceneAt(s.footage[0]) + s.window[1] : sceneAfter(s.footage[s.footage.length - 1]);
+    const speed = s.speed ?? Math.min(2.6, Math.max(0.85, (b - a) / s.V));
+    // Read no further than the window, so footage never runs on into the next scene; the last
+    // frame is held instead (tpad below), which keeps a result on screen while the line finishes.
+    const take = s.window ? Math.min(speed * s.V, b - a) : speed * s.V + 0.5;
+    inputs.push("-ss", a.toFixed(3), "-t", take.toFixed(3), "-i", join(demo, "picture.mp4"));
     // Zoomed into the content column: the full 1920px page is unreadable on a phone.
     const [cx, cy, cw, ch] = s.crop ?? [0, 0, 1920, 1080];
     base = `[0:v]setpts=(PTS-STARTPTS)/${speed.toFixed(4)},fps=${FPS},crop=${cw}:${ch}:${cx}:${cy},scale=1920:1080:flags=lanczos,tpad=stop_mode=clone:stop_duration=3,trim=duration=${s.V.toFixed(3)}[b]`;
   }
   const chain = [base];
   let last = "b";
+  let idx = 1;
+  if (s.footage) {
+    inputs.push("-i", join(work, "live.png"));
+    chain.push(`[${last}][${idx++}:v]overlay=0:0[live]`);
+    last = "live";
+  }
   s.caps.forEach((cap, k) => {
     inputs.push("-i", cap.file);
-    chain.push(`[${last}][${k + 1}:v]overlay=0:0:enable='between(t,${cap.from.toFixed(3)},${cap.to.toFixed(3)})'[o${k}]`);
+    chain.push(`[${last}][${idx++}:v]overlay=0:0:enable='between(t,${cap.from.toFixed(3)},${cap.to.toFixed(3)})'[o${k}]`);
     last = `o${k}`;
   });
   chain.push(`[${last}]format=yuv420p[v]`);
@@ -179,4 +243,4 @@ ff([...vin, ...ain, "-filter_complex", `${xf.join(";")};${amix}`, "-map", "[vout
   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", "-t", total.toFixed(3), out]);
 
 console.log(`${segs.length} segments, ${total.toFixed(1)}s → ${out} (${len(out).toFixed(1)}s)`);
-for (const s of segs) console.log(`  ${s.id} ${s.card ? "card " + s.card : "footage " + s.footage.join("+")}  ${s.D.toFixed(1)}s`);
+for (const s of segs) console.log(`  ${s.id} ${s.anim ? "anim " + s.anim : s.card ? "card " + s.card : "footage " + s.footage.join("+")}  ${s.D.toFixed(1)}s`);

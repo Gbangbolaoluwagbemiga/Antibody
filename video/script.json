@@ -25,8 +25,8 @@
     },
     {
       "id": "05-leaderboard",
-      "scene": "Cursor moves along the leaderboard rows.",
-      "text": "These are two live vaults on Unichain Sepolia, run by two different curators. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin."
+      "scene": "Cursor moves along the three leaderboard rows, ending on Passive.",
+      "text": "These are three live vaults on Unichain Sepolia, run by three different curators. One of them never touches its positions, so it is the control the others must beat. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin."
     },
     {
       "id": "06-protections",
@@ -74,17 +74,22 @@
       "text": "And here it is, in the Wide vault, worth what it was when it left."
     },
     {
-      "id": "15-verify",
+      "id": "15-open",
+      "scene": "Click Open a vault. The form is checked against the factory; click Check without sending.",
+      "text": "And anyone can become a curator. This page opens a vault through the factory. It checks its vault code against the hash the factory accepts, and runs the call against the chain before you send anything."
+    },
+    {
+      "id": "16-verify",
       "scene": "Click Verify. Scroll through the addresses.",
       "text": "Every contract is listed here, and a script in the repository checks each deployed one against its source."
     },
     {
-      "id": "16-backtest",
+      "id": "17-backtest",
       "scene": "Verify page, scrolling to the limitations.",
-      "text": "I also replayed a full day of real mainnet USDC and WETH swaps through these contracts. It found three bugs, all now fixed, and it changed how the hook prices large trades, so ordinary whales are no longer taxed."
+      "text": "I also replayed a full day of real mainnet USDC and WETH swaps through these contracts. It found three bugs, and it changed how the hook prices large trades, so ordinary whales are no longer taxed. Then the standard ERC-4626 test suite caught one more. All of them are fixed in what you see live."
     },
     {
-      "id": "17-close",
+      "id": "18-close",
       "scene": "Closing card.",
       "text": "Antibody pays curators for skill, not for the market. Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake the score. Thank you for watching."
     }
