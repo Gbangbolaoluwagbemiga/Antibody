@@ -154,7 +154,7 @@ export function VaultDetail() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-function useTx(onDone: () => void) {
+export function useTx(onDone: () => void) {
   const { writeContractAsync } = useWriteContract();
   const { address: account } = useAccount();
   const [busy, setBusy] = useState<string | null>(null);
@@ -182,7 +182,7 @@ function useTx(onDone: () => void) {
 }
 
 /** Name the vault's own errors in words a depositor can act on. */
-function decodeReason(text: string): string {
+export function decodeReason(text: string): string {
   const reasons: Record<string, string> = {
     PriceDeviation: "The vault is paused: a pool's price is more than 1% from the record. Try again in a few minutes.",
     InsufficientProceeds: "The exit would realise less than your minimum. The price moved; preview again.",
@@ -190,16 +190,18 @@ function decodeReason(text: string): string {
     ERC4626ExceededMaxDeposit: "That is more than the vault's remaining capacity.",
     SwapLimitReached: "The exit swap would move the price too far. Try a smaller amount, or exit in kind.",
     EpochNotOver: "The period has not ended yet.",
+    WrongVaultCode: "The factory rejected the vault code: it is not the verified build.",
+    VaultRejectedItsConfig: "The vault rejected its settings (pools, window, fee or period out of bounds).",
   };
   for (const [k, v] of Object.entries(reasons)) if (text.includes(k)) return v;
   return text.split("\n")[0].slice(0, 200);
 }
 
-function Connect() {
+export function Connect({ why = "Connect a wallet to deposit, exit or move to another curator. Reading needs no wallet." }: { why?: string }) {
   const { connect, connectors, isPending } = useConnect();
   return (
     <div className="ws-connect">
-      <p className="sub" style={{ margin: 0 }}>Connect a wallet to deposit, exit or move to another curator. Reading needs no wallet.</p>
+      <p className="sub" style={{ margin: 0 }}>{why}</p>
       <button className="btn btn-primary" disabled={isPending || connectors.length === 0} onClick={() => connectors[0] && connect({ connector: connectors[0] })}>
         {connectors.length === 0 ? "No wallet detected" : isPending ? "Connecting…" : "Connect wallet"}
       </button>
@@ -273,7 +275,7 @@ function Actions({ v, others, onDone }: { v: VaultView; others: VaultView[]; onD
   );
 }
 
-type Tx = ReturnType<typeof useTx>;
+export type Tx = ReturnType<typeof useTx>;
 
 function Deposit({ v, me, allowance, tx }: { v: VaultView; me: Address; allowance: bigint; tx: Tx }) {
   const [amount, setAmount] = useState("1000");

@@ -33,18 +33,61 @@ repository's test, the leaver gave up 0.54% and the attacker lost fourteen times
 **Switching curators costs nothing to trade.** The migrator moves a holder's slice from one vault to
 another as PoolManager claims, in one transaction, with no swap.
 
+## How it fits together
+
+```mermaid
+flowchart LR
+    D([Depositor])
+    C([Curator])
+    A([Anyone])
+
+    subgraph Curation["Curation layer (UHI11)"]
+        F[AntibodyVaultFactory]
+        V["AntibodyVault (ERC-4626)"]
+        B[AntibodyBenchmark]
+        R[CuratorRegistry]
+        M[StrategyMigrator]
+    end
+
+    subgraph V4["Uniswap v4"]
+        PM[PoolManager]
+        H[AntibodyHook]
+    end
+
+    A -- "createVault (verified code only)" --> F
+    F -- deploys --> V
+    F -- enrol --> R
+    D -- "deposit / redeem / redeemInKind" --> V
+    D -- migrate --> M
+    M -- "moves the slice as claims, no swap" --> V
+    C -- "rebalance (max 0.5% loss)" --> V
+    A -- "crystallize at period end" --> V
+    V -- "unlock: add / remove / swap" --> PM
+    PM -- "beforeSwap / afterSwap" --> H
+    H -. "truncated price record" .-> V
+    V -. "values the frozen book" .-> B
+    V -- "reports result vs benchmark" --> R
+    R -. "capacity: 0.25x to 10x base" .-> V
+```
+
+Solid arrows change state; dotted arrows are reads. The hook writes the price record in
+`beforeSwap`, at most once per block, so everything the vault does is valued at a price nobody can
+push inside one transaction. The registry is written only by an enrolled vault reporting its own
+measured result; the curator never touches it.
+
 ## Proof
 
-- **Live on Unichain Sepolia.** A hook, three fee-tier pools, a factory, a registry and two vaults
-  with different curators, kept trading around the clock by `contracts/script/demo/keeper.sh`,
+- **Live on Unichain Sepolia.** A hook, three fee-tier pools, a factory, a registry and three vaults
+  with different curators (one of them a passive control that is never rebalanced), kept trading around the clock by `contracts/script/demo/keeper.sh`,
   running as a service on Railway: ordinary flow, arbitrage, curation, and settling each period.
   `scripts/check-bytecode.sh` shows every deployed contract matches this repository byte for byte.
-- **The registry is acting on real results.** Both vaults have settled a period on chain. Each curator
-  trailed its benchmark, so the registry cut its capacity (Tight to 0.91×, Wide to 0.84×). The keeper
-  settles every period as it ends.
+- **The registry is acting on real results.** In the first deployment both vaults settled a period on
+  chain; each curator trailed its benchmark, so the registry cut its capacity (Tight to 0.91×, Wide to
+  0.84×). The vault was redeployed on 16 Nov with a fix the ERC-4626 suite found (below), and the
+  keeper settles every period of the new vaults as it ends.
 - **Tested on the deployed contracts.** `AntibodyLiveE2E` forks the chain and drives them through
   deposits, exits, migration, an exit sandwich, a curator dump and a full period settling. 9 of 9 pass.
-- **The real app, tested in a browser.** 24 Playwright tests drive the frontend against the live
+- **The real app, tested in a browser.** 26 Playwright tests drive the frontend against the live
   deployment with real transactions: every number on screen is checked against the chain, and
   deposits, in-kind exits and curator moves are checked to contain no swap. They found five frontend
   defects, all fixed.
@@ -52,10 +95,12 @@ another as PoolManager claims, in one transaction, with no swap.
   sender, through real Antibody pools and four $1M vaults. Reported in dollars, losses included:
   [research/backtest](research/backtest/README.md). The replay found two vault defects and one hook
   precision problem, and all three are fixed.
-- **175 tests**, including invariant campaigns on the vault and valuations proven to the wei against
-  closing real positions. All 23 fuzz and invariant tests also pass at ten times their default depth.
+- **228 tests**, including invariant campaigns on the vault, valuations proven to the wei against
+  closing real positions, and a16z's ERC-4626 property suite on an idle and a deployed vault. That
+  suite found a deposit-then-exit round trip that could take up to 0.30% from the other holders;
+  fixed and redeployed ([docs/SECURITY.md](docs/SECURITY.md)). All 23 fuzz and invariant tests also pass at ten times their default depth.
 - **Costed and analysed.** Every operation's gas, checked against real receipts:
-  [docs/GAS.md](docs/GAS.md). Who can do what, Slither's 65 results each read against the code, and
+  [docs/GAS.md](docs/GAS.md). Who can do what, Slither's 67 results each read against the code, and
   what is not covered: [docs/SECURITY.md](docs/SECURITY.md). Not audited.
 
 What is new for UHI11, and what is not, is set out in [SUBMISSION.md](SUBMISSION.md).
@@ -68,15 +113,20 @@ Continues UHI10 project `HK-UHI10-1010`; the sections after the divider describe
 | Contract | Address |
 |---|---|
 | AntibodyHook (curation pools) | [`0x760eF767F0222722bC8ac42d44B98Aa67390f0c0`](https://sepolia.uniscan.xyz/address/0x760eF767F0222722bC8ac42d44B98Aa67390f0c0) |
-| AntibodyVaultFactory | [`0x26E0ef17EaC142bcfc90574aE7E15E8C3d387286`](https://sepolia.uniscan.xyz/address/0x26E0ef17EaC142bcfc90574aE7E15E8C3d387286) |
-| CuratorRegistry | [`0xCBDd045a93C9c7C750Fe11FC8A9A05516560B473`](https://sepolia.uniscan.xyz/address/0xCBDd045a93C9c7C750Fe11FC8A9A05516560B473) |
-| AntibodyBenchmark | [`0x3015C420C609bff818542dAE7E1A280C30BeF72f`](https://sepolia.uniscan.xyz/address/0x3015C420C609bff818542dAE7E1A280C30BeF72f) |
-| StrategyMigrator | [`0x4814F024C5ec60D6dbd3187C2798Eac66bFD04fA`](https://sepolia.uniscan.xyz/address/0x4814F024C5ec60D6dbd3187C2798Eac66bFD04fA) |
-| Vault "Tight" (0.05% pool) | [`0xB11BDBB8028Ca02855198ed39B80889f6F5d76ad`](https://sepolia.uniscan.xyz/address/0xB11BDBB8028Ca02855198ed39B80889f6F5d76ad) |
-| Vault "Wide" (0.30% pool) | [`0x230eDbF3Fece24a18759b6A3D568eA5aDdEFDecE`](https://sepolia.uniscan.xyz/address/0x230eDbF3Fece24a18759b6A3D568eA5aDdEFDecE) |
+| AntibodyVaultFactory | [`0x0C53F0dED59cBd42a18DCEF115EC369aD4Ca358b`](https://sepolia.uniscan.xyz/address/0x0C53F0dED59cBd42a18DCEF115EC369aD4Ca358b) |
+| CuratorRegistry | [`0x9a493043651469ed6d880bD295F2fa3ca1bd4895`](https://sepolia.uniscan.xyz/address/0x9a493043651469ed6d880bD295F2fa3ca1bd4895) |
+| AntibodyBenchmark | [`0x0aE639D95f8DcD9D8aC7DAC0d7d35a8e087f188d`](https://sepolia.uniscan.xyz/address/0x0aE639D95f8DcD9D8aC7DAC0d7d35a8e087f188d) |
+| StrategyMigrator | [`0x5BeD03A622FB269c8C689891A799EEeddC6348AE`](https://sepolia.uniscan.xyz/address/0x5BeD03A622FB269c8C689891A799EEeddC6348AE) |
+| Vault "Tight" (0.05% pool) | [`0xdbeCA199dB30b138F0127c28D31FDeb5c5d7409D`](https://sepolia.uniscan.xyz/address/0xdbeCA199dB30b138F0127c28D31FDeb5c5d7409D) |
+| Vault "Wide" (0.30% pool) | [`0x134a95C1bad98C466497752AF97FCbC8A4dfd05a`](https://sepolia.uniscan.xyz/address/0x134a95C1bad98C466497752AF97FCbC8A4dfd05a) |
+| Vault "Passive" (0.05% pool, placed once, never touched) | [`0x73c522508A8dFa86acE47FA01bD3B50AfADAb79a`](https://sepolia.uniscan.xyz/address/0x73c522508A8dFa86acE47FA01bD3B50AfADAb79a) |
 | UHI10 hook (the anti-MEV demo pools) | [`0x747E6584C01C1BA6f11652f97E2C99F42dD1e0C0`](https://sepolia.uniscan.xyz/address/0x747E6584C01C1BA6f11652f97E2C99F42dD1e0C0) |
 
 `scripts/check-bytecode.sh` compares every one of these with what this repository compiles to.
+
+**Become a curator.** Anyone can open a vault from the app (`#/open`): it checks its bundled vault
+code against the factory's hash and dry-runs the call before you send it. Then run it with a bot:
+[docs/CURATOR_BOT.md](docs/CURATOR_BOT.md) walks through the one that curates the demo vaults.
 
 ## Run it
 
@@ -85,14 +135,14 @@ Continues UHI10 project `HK-UHI10-1010`; the sections after the divider describe
 cd frontend && pnpm install && pnpm dev                     # then open http://localhost:5173/#/vaults
 
 # the contracts
-cd contracts && forge test                                  # 175 tests
+cd contracts && forge test                                  # 228 tests
 LIVE_E2E=1 forge test --match-contract AntibodyLiveE2E      # 9 tests on a fork of the live deployment
 BACKTEST=1 forge test --match-contract AntibodyBacktest --gas-limit 900000000000   # a day of mainnet flow
 GAS_REPORT=1 forge test --match-contract AntibodyGas --isolate -vv                 # docs/GAS.md
 slither .                                                   # docs/SECURITY.md
 
 # the app in a browser, with real transactions (a funded Unichain Sepolia key)
-cd frontend && E2E_PRIVATE_KEY=0x… pnpm e2e                 # 24 tests
+cd frontend && E2E_PRIVATE_KEY=0x… pnpm e2e                 # 26 tests
 
 # keep the testnet market alive, and settle periods as they end
 cd contracts && script/demo/keeper.sh                       # keys in .env, see .env.example
@@ -293,7 +343,7 @@ snapshot. The contract address is
 [`0x747E6584C01C1BA6f11652f97E2C99F42dD1e0C0`](https://sepolia.uniscan.xyz/address/0x747E6584C01C1BA6f11652f97E2C99F42dD1e0C0#code),
 verified on Uniscan, and `scripts/check-bytecode.sh` proves this repository compiles to exactly the
 bytecode running at it. The UHI11 curation layer (its hook, three pools, factory, registry, benchmark,
-migrator and both vaults) is deployed there too, and the same script checks each of those contracts.
+migrator and all three vaults) is deployed there too, and the same script checks each of those contracts.
 
 Stated precisely, because the difference matters: this is a **deployment on Unichain**, not a
 dependency on a Unichain-only capability. The hook uses no Unichain-specific opcode, precompile or
@@ -342,13 +392,13 @@ contracts/
   src/AntibodyVaultFactory.sol      opens vaults from verified code only
   src/StrategyMigrator.sol          move between curators as PoolManager claims, no swap
   src/libraries/                    BaselineMath (EWMA, band), PositionValue (to the wei), AntibodyFlags
-  test/                             175 tests, plus the opt-in live, backtest and gas suites
+  test/                             228 tests, plus the opt-in live, backtest and gas suites
   script/                           deploy, open vaults, keeper (flow, arbitrage, curate, settle)
 frontend/
   src/pages/                        Vaults, VaultDetail, Overview, Try it, Attack, How, Verify
   e2e/                              browser tests against the live chain; e2e/demo records the video
 research/                           mainnet sandwich scans, precision fixtures, backtest (one real day)
-docs/                               GAS.md, SECURITY.md, slither-report.json
+docs/                               GAS.md, SECURITY.md, CURATOR_BOT.md, slither-report.json
 video/                              the demo and pitch video pipelines (script, voice, assembly)
 scripts/check-bytecode.sh           every deployed contract against this repository
 ```

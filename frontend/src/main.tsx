@@ -12,6 +12,7 @@ import { How } from "./pages/How";
 import { Verify } from "./pages/Verify";
 import { Vaults } from "./pages/Vaults";
 import { VaultDetail } from "./pages/VaultDetail";
+import { OpenVault } from "./pages/OpenVault";
 import "./styles.css";
 
 // Hash routing: the demo has to survive being opened from a static host, a file:// path, or a
@@ -28,6 +29,7 @@ const router = createHashRouter([
       { path: "how", element: <How /> },
       { path: "vaults", element: <Vaults /> },
       { path: "vaults/:address", element: <VaultDetail /> },
+      { path: "open", element: <OpenVault /> },
       { path: "verify", element: <Verify /> },
     ],
   },

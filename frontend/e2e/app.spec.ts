@@ -12,7 +12,7 @@ import { TestWallet } from "./wallet";
  * page sends is checked by reading its receipt and the balances it changed. Nothing is mocked.
  */
 
-const ROUTES = ["/", "/try", "/attack", "/vaults", "/how", "/verify"];
+const ROUTES = ["/", "/try", "/attack", "/vaults", "/open", "/how", "/verify"];
 const KEY = process.env.E2E_PRIVATE_KEY as Hex | undefined;
 const SWAP_EVENT = parseAbiItem(
   "event Swap(bytes32 indexed id, address indexed sender, int128 amount0, int128 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 fee)"
@@ -109,10 +109,36 @@ test.describe("every page, read from chain", () => {
 
   test("the sidebar reaches every page", async ({ page }) => {
     await page.goto("/#/");
-    for (const label of ["Try it", "The attack", "Curated vaults", "How it works", "Verify", "Overview"]) {
+    for (const label of ["Try it", "The attack", "Curated vaults", "Open a vault", "How it works", "Verify", "Overview"]) {
       await page.locator(".sidebar-nav a", { hasText: label }).click();
       await expect(page.locator(".sidebar-nav a.active")).toContainText(label);
     }
+  });
+
+  test("opening a vault: the code matches the factory, and a dry run goes through it", async ({ page }) => {
+    const errors = watchErrors(page);
+    const vaultsBefore = (await listVaults()).length;
+    await page.goto("/#/open");
+    await expect(page.locator(".chip", { hasText: "vault code matches the factory" })).toBeVisible({ timeout: 20_000 });
+
+    // Out of the vault's own bounds: the form says so and will not run.
+    const fee = page.locator(".ws-field", { hasText: "Performance fee" }).locator("input");
+    await fee.fill("40");
+    await expect(page.locator(".ov-problems")).toContainText("between 0% and 30%");
+    await expect(page.getByRole("button", { name: "Check without sending" })).toBeDisabled();
+    await fee.fill("20");
+    await page.locator(".ov-check", { hasText: "0.05%" }).locator("input").uncheck();
+    await page.locator(".ov-check", { hasText: "0.30%" }).locator("input").uncheck();
+    await expect(page.locator(".ov-problems")).toContainText("at least one pool");
+    await page.locator(".ov-check", { hasText: "1.00%" }).locator("input").check();
+    await expect(page.locator(".ov-check", { hasText: "1.00%" })).toContainText("price source");
+
+    // The dry run executes createVault for real against the chain (hash check, constructor, enrolment)
+    // without sending it, and nothing is written.
+    await page.getByRole("button", { name: "Check without sending" }).click();
+    await expect(page.locator(".ws-result", { hasText: "The factory accepts it" })).toBeVisible({ timeout: 30_000 });
+    expect((await listVaults()).length).toBe(vaultsBefore);
+    expect(errors).toEqual([]);
   });
 
   test("the vault leaderboard matches the registry, number for number", async ({ page }) => {

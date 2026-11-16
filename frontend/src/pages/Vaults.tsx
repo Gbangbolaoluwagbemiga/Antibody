@@ -49,6 +49,9 @@ export function Vaults() {
             stood at the start of the period. Everything is valued at Antibody's price record rather than
             spot, so nobody can move the share price, the benchmark or the fee with one transaction.
           </p>
+          <p className="sub" style={{ marginBottom: 0 }}>
+            <Link to="/open">Open your own vault and compete →</Link>
+          </p>
         </section>
       </Reveal>
 

@@ -25,6 +25,7 @@ const PAGES = [
   { to: "/try", label: "Try it", hint: "price and swap, live" },
   { to: "/attack", label: "The attack", hint: "fire one yourself" },
   { to: "/vaults", label: "Curated vaults", hint: "curators vs. doing nothing" },
+  { to: "/open", label: "Open a vault", hint: "become a curator" },
   { to: "/how", label: "How it works", hint: "mechanism and cost" },
   { to: "/verify", label: "Verify", hint: "addresses and limits" },
 ];
