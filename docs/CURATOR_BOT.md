@@ -151,11 +151,17 @@ forge script script/12_Keeper.s.sol --sig 'curate(address)' <vault> \
 
 ## 5. Where the edge is
 
-The demo bots are deliberately simple: each puts idle capital into one range and leaves it there.
-The Passive vault does exactly that and is never touched again. It is the control the others are
-ranked against. A curator who wants to beat it has to do something better, for example:
+The demo bots are deliberately simple. Wide puts idle capital into one wide range and leaves it
+there. Tight follows the price: when spot reaches the outer quarter of its range, it removes the
+range and adds one centred on spot, in a single rebalance with no swap (`_recentre` in
+`12_Keeper.s.sol`). The Passive vault is placed once and never touched again. It is the control
+the others are ranked against. To rehearse a re-centre on a fork, `moveTo(tick)` pushes the price
+and `arbitrage()` aligns the other pools.
 
-- **Re-centre** a range the price has left, before it stops earning.
+A curator who wants to beat the control has to do something better, for example:
+
+- **Re-centre** a range the price has left, before it stops earning. (Tight does this naively; when
+  to re-centre, and how wide, is where the skill is.)
 - **Follow the fees between tiers.** The same pair trades in the 0.05%, 0.30% and 1% pools, and
   moving liquidity between them costs no swap.
 - **Read the hook's toxicity signal.** Antibody classifies each pool's flow on chain (see

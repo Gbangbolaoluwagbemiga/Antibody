@@ -46,14 +46,17 @@ and a deployed vault (52 tests). Plus opt-in suites:
   the contracts enforce. Slither (all 100 detectors) reported 67 results; each was read against the
   code, and none needed a change. All 23 fuzz and invariant tests also pass at ten times their default
   depth (about 1.8 million random calls). Not audited.
-- **Settled on chain**: in the first deployment both vaults closed a period, and the registry acted
-  on it: each curator trailed doing nothing, so each vault's capacity was cut (Tight to 0.91×, Wide to
-  0.84×). The vault was redeployed on 16 Nov with the ERC-4626 fix (finding 6), so the current
-  registry starts fresh; the keeper settles every finished period, and the record grows through judging.
-- **Three curators, three strategies**: Tight (±600 ticks in the 0.05% pool) and Wide (±3,000 ticks
-  in the 0.30% pool), whose curators the keeper runs, putting idle capital to work as the guards
-  allow; and Passive (±3,000 ticks in the 0.05% pool), placed once and never touched again, because
+- **Settled on chain**: the keeper settles every finished period, so the record grows through judging.
+  (The first deployment's two vaults each closed a period and had capacity cut, to 0.91× and 0.84×;
+  the vault was redeployed on 16 Nov with the ERC-4626 fix, finding 6, and its registry started fresh.)
+- **Three curators, three strategies**: Tight (±600 ticks in the 0.05% pool, re-centred whenever
+  the price reaches the outer quarter of its range), Wide (±3,000 ticks in the 0.30% pool, left in
+  place), and Passive (±3,000 ticks in the 0.05% pool), placed once and never touched again, because
   the keeper does not hold its key. Passive is the control the other two are ranked against.
+- **Every vault has settled two periods on chain.** In the first, all three beat their benchmark
+  (Tight +103 bps, Wide +162, Passive +86), because the first period's benchmark is the deposit held
+  idle (see Known limitations). In the second, none moved its book, and each matched its benchmark
+  exactly: 0 bps, no fee. From 18 Nov, Tight re-centres, so its record can now part from the control's.
 
 ## Live on Unichain Sepolia
 

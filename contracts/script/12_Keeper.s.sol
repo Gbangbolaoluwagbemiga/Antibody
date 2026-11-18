@@ -28,7 +28,9 @@ import {AntibodyHook} from "../src/AntibodyHook.sol";
 ///         settle(vault)    — anyone: closes a finished period so the registry records it.
 ///         curate(vault)    — the vault's curator, putting idle capital to work in steps its guards
 ///                            allow: a swap small enough to stay under the drift limit, then
-///                            liquidity in the vault's range.
+///                            liquidity in the vault's range. Tight also re-centres its range when
+///                            the price reaches its outer quarter, so it is actively managed and its
+///                            record can differ from the passive control's.
 contract KeeperScript is CurationBase {
     using StateLibrary for IPoolManager;
 
@@ -112,6 +114,30 @@ contract KeeperScript is CurationBase {
         vm.stopBroadcast();
     }
 
+    /// @notice Move the 0.05% pool's price to `target`: a genuine market move, for rehearsing on a
+    ///         fork what a curator does when the price runs. Run `arbitrage()` after it.
+    function moveTo(int24 target) external {
+        _uniswap();
+        PoolKey memory key = _key(0);
+        vm.startBroadcast();
+        _topUp(_read("weth"), msg.sender, 5_000e18);
+        _topUp(_read("usdc"), msg.sender, 15_000_000e6);
+        _approveRouter(_read("weth"), msg.sender);
+        _approveRouter(_read("usdc"), msg.sender);
+        for (uint256 pass = 0; pass < 4; pass++) {
+            uint160 want = TickMath.getSqrtPriceAtTick(target);
+            uint160 current = _sqrtPrice(key);
+            uint128 liquidity = poolManager.getLiquidity(key.toId());
+            int24 gap = _tick(key) - target;
+            if (gap < 3 && gap > -3) break;
+            if (current < want) _swap(key, false, SqrtPriceMath.getAmount1Delta(current, want, liquidity, true), msg.sender);
+            else _swap(key, true, SqrtPriceMath.getAmount0Delta(want, current, liquidity, true), msg.sender);
+        }
+        vm.stopBroadcast();
+        console.log("moveTo: tick now");
+        console.logInt(int256(_tick(key)));
+    }
+
     // ─────────────────────────────────────────────────────────────────────────────
     // Curation
     // ─────────────────────────────────────────────────────────────────────────────
@@ -156,6 +182,9 @@ contract KeeperScript is CurationBase {
         PoolKey memory key = _key(pool);
 
         vm.startBroadcast();
+
+        // 0. Tight is the active strategy: it follows the price. Wide and Passive never move a range.
+        if (tight) _recentre(vault, key, pool, halfWidth);
 
         // 1. Swap a chunk of idle tUSDC into tWETH while more than half the vault sits idle.
         uint256 nav = vault.totalAssets();
@@ -233,13 +262,69 @@ contract KeeperScript is CurationBase {
         view
         returns (int24 lower, int24 upper)
     {
-        for (uint256 i = 0; i < vault.rangeCount(); i++) {
-            AntibodyVault.Range memory r = vault.rangeAt(i);
-            if (r.pool == pool) return (r.tickLower, r.tickUpper);
-        }
+        uint128 held;
+        (lower, upper, held) = _live(vault, key, pool);
+        if (held > 1) return (lower, upper);
         int24 s = key.tickSpacing;
         int24 centre = (_tick(key) / s) * s;
         return (centre - halfWidth, centre + halfWidth);
+    }
+
+    /// @dev The vault's working range in `pool`: the one holding the most liquidity. A range the
+    ///      benchmark still holds keeps a single unit after it is emptied, until the period ends, so
+    ///      "the first range listed" can be one the curator has already left.
+    function _live(AntibodyVault vault, PoolKey memory key, uint8 pool)
+        private
+        view
+        returns (int24 lower, int24 upper, uint128 held)
+    {
+        for (uint256 i = 0; i < vault.rangeCount(); i++) {
+            AntibodyVault.Range memory r = vault.rangeAt(i);
+            if (r.pool != pool) continue;
+            (uint128 l,,) = poolManager.getPositionInfo(key.toId(), address(vault), r.tickLower, r.tickUpper, bytes32(0));
+            if (l > held) (lower, upper, held) = (r.tickLower, r.tickUpper, l);
+        }
+    }
+
+    /// @dev Move the working range to one centred on spot once the price reaches its outer quarter
+    ///      (or leaves it), in one rebalance: remove it all, add what that and the idle claims fund.
+    ///      No swap, so the vault's 0.5% loss bound is never at stake.
+    function _recentre(AntibodyVault vault, PoolKey memory key, uint8 pool, int24 halfWidth) private {
+        (int24 lower, int24 upper, uint128 held) = _live(vault, key, pool);
+        if (held <= 1) return;
+        int24 tick = _tick(key);
+        int24 margin = (upper - lower) / 4;
+        if (tick > lower + margin && tick < upper - margin) return;
+
+        int24 s = key.tickSpacing;
+        int24 centre = (tick / s) * s;
+        (int24 newLower, int24 newUpper) = (centre - halfWidth, centre + halfWidth);
+        if (newLower == lower) return;
+
+        uint160 p = _sqrtPrice(key);
+        (uint160 a, uint160 b) = (TickMath.getSqrtPriceAtTick(lower), TickMath.getSqrtPriceAtTick(upper));
+        uint256 out0;
+        uint256 out1;
+        if (p <= a) {
+            out0 = SqrtPriceMath.getAmount0Delta(a, b, held, false);
+        } else if (p >= b) {
+            out1 = SqrtPriceMath.getAmount1Delta(a, b, held, false);
+        } else {
+            out0 = SqrtPriceMath.getAmount0Delta(p, b, held, false);
+            out1 = SqrtPriceMath.getAmount1Delta(a, p, held, false);
+        }
+        uint256 c0 = poolManager.balanceOf(address(vault), key.currency0.toId()) + out0;
+        uint256 c1 = poolManager.balanceOf(address(vault), key.currency1.toId()) + out1;
+        uint128 liquidity = LiquidityAmounts.getLiquidityForAmounts(
+            p, TickMath.getSqrtPriceAtTick(newLower), TickMath.getSqrtPriceAtTick(newUpper), c0 * 95 / 100, c1 * 95 / 100
+        );
+
+        AntibodyVault.Action[] memory moves = new AntibodyVault.Action[](liquidity > 0 ? 2 : 1);
+        moves[0] = AntibodyVault.Action(AntibodyVault.Op.Remove, pool, lower, upper, held, false, 0);
+        if (liquidity > 0) moves[1] = AntibodyVault.Action(AntibodyVault.Op.Add, pool, newLower, newUpper, liquidity, false, 0);
+        vault.rebalance(moves);
+        console.log("curate: re-centred on tick");
+        console.logInt(int256(centre));
     }
 
     /// @dev 95% of what the vault's idle claims can fund in [lower, upper] at spot.
