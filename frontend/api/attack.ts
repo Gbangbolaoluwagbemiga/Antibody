@@ -214,18 +214,24 @@ async function run(req: Request): Promise<Response> {
     } as const;
 
     const [raw1, raw3, raw2] = await Promise.all([
+      // Priority fees set the order inside the block, as a real sandwich bot sets it: the
+      // front-run tips most, the victim less, the exit least. Without them the sequencer put the
+      // victim first, and with no victim between the attacker's legs there is no sandwich.
       attacker.signTransaction({
         ...common,
+        maxPriorityFeePerGas: PRIORITY * 3n,
         nonce: an,
         data: encodeSwap(ATTACK, true, attacker.address, poolKey, deadline),
       }),
       attacker.signTransaction({
         ...common,
+        maxPriorityFeePerGas: PRIORITY,
         nonce: an + 1,
         data: encodeSwap(ATTACK, false, attacker.address, poolKey, deadline),
       }),
       victim.signTransaction({
         ...common,
+        maxPriorityFeePerGas: PRIORITY * 2n,
         nonce: vn,
         data: encodeSwap(VICTIM, true, victim.address, poolKey, deadline),
       }),
@@ -239,13 +245,19 @@ async function run(req: Request): Promise<Response> {
 
     // Narrative order with a short stagger: the victim must land *between* the attacker's legs, and
     // the attacker's consecutive nonces guarantee the exit cannot execute before the entry.
-    const p1 = publicClient.sendRawTransaction({ serializedTransaction: raw1 });
-    await sleep(50);
-    const p2 = publicClient.sendRawTransaction({ serializedTransaction: raw2 });
-    await sleep(50);
-    const p3 = publicClient.sendRawTransaction({ serializedTransaction: raw3 });
-
-    const [h1, h2, h3] = await Promise.all([p1, p2, p3]);
+    // One JSON-RPC batch, in order: front-run, victim, exit. Sent as three requests 50ms apart, the
+    // legs landed in one block from a quiet machine but straddled blocks from a busy one (the demo
+    // recorder's), because Unichain makes a block a second and the pauses stretched. A batch reaches
+    // the node as one message, so nothing on the sending side can spread the legs out.
+    const sender = createPublicClient({
+      chain: unichainSepolia,
+      transport: http(rpcUrl, { timeout: 8_000, retryCount: 0, batch: { batchSize: 3, wait: 10 } }),
+    });
+    const [h1, h2, h3] = await Promise.all([
+      sender.sendRawTransaction({ serializedTransaction: raw1 }),
+      sender.sendRawTransaction({ serializedTransaction: raw2 }),
+      sender.sendRawTransaction({ serializedTransaction: raw3 }),
+    ]);
     mark("published");
 
     return Response.json({

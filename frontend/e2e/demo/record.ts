@@ -94,7 +94,7 @@ test("record the walkthrough", async ({ browser }) => {
   } else {
     // ── the injected test wallet ──
     const test = new TestWallet(generatePrivateKey());
-    const fund = await funder.wallet.sendTransaction({ to: test.address, value: parseEther("0.0005") });
+    const fund = await funder.wallet.sendTransaction({ to: test.address, value: parseEther("0.0002") });
     await funder.pub.waitForTransactionReceipt({ hash: fund });
     ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, colorScheme: "dark" });
     page = await ctx.newPage();
@@ -142,6 +142,50 @@ test("record the walkthrough", async ({ browser }) => {
     await human.hover(page.locator("dl.limits dt").nth(1), 1_200);
     await sleep(2_500);
     await human.hover(page.locator("dl.limits dd").nth(1), 1_000);
+  });
+
+  await scene("03b-attack", async () => {
+    await human.click(page.locator(".sidebar-nav a", { hasText: "The attack" }));
+    const fire = page.getByRole("button", { name: "Run a live sandwich attack" });
+    await human.scrollTo(fire, "center");
+    await sleep(600);
+    // The three legs must land in one block for the hook to call it a sandwich. On a busy public
+    // endpoint they occasionally straddle two; then fire again once the cooldown has passed, so the
+    // film shows what the narration says. The waits in between are fast-forwarded in the edit.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await expect(fire).toBeEnabled({ timeout: 60_000 });
+      await human.click(fire);
+      // Legs appear one by one as their receipts arrive: wait for all three before judging.
+      await expect(page.locator(".feed-legs > *")).toHaveCount(3, { timeout: 150_000 });
+      const caught = await page.locator(".feed-legs .is-flagged").first().waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false);
+      if (caught) break;
+      await sleep(21_000);
+    }
+    await human.scrollTo(page.locator(".attack-result"), "center");
+    const legs = page.locator(".feed-legs > *");
+    for (let i = 0; i < 3; i++) {
+      await human.hover(legs.nth(i), 700);
+      await sleep(700);
+    }
+    await human.hover(page.locator(".feed-legs .is-flagged"), 900);
+  });
+
+  await scene("03c-quote", async () => {
+    await human.click(page.locator(".sidebar-nav a", { hasText: "Try it" }));
+    const slider = page.locator(".probe input[type=range]").first();
+    await human.scrollTo(slider, "center");
+    await sleep(700);
+    const box = (await slider.boundingBox())!;
+    const y = box.y + box.height / 2;
+    // Grab the thumb where it sits and drag it most of the way up, slowly, then back a little.
+    const from = box.x + box.width * 0.05;
+    await page.mouse.move(from, y, { steps: 12 });
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.85, y, { steps: 60 });
+    await sleep(900);
+    await page.mouse.move(box.x + box.width * 0.55, y, { steps: 30 });
+    await page.mouse.up();
+    await human.hover(page.locator(".probe").first().locator(".probe-fee"), 900);
   });
 
   await scene("04-answer", async () => {
@@ -603,7 +647,7 @@ class MetaMask implements Wallet {
     const mnemonic = generateMnemonic(english);
     const password = `Demo-${randomBytes(9).toString("base64url")}`;
     const address = mnemonicToAccount(mnemonic).address;
-    const fund = await funder.wallet.sendTransaction({ to: address, value: parseEther("0.0005") });
+    const fund = await funder.wallet.sendTransaction({ to: address, value: parseEther("0.0002") });
     await funder.pub.waitForTransactionReceipt({ hash: fund });
 
     const profile = join(BUILD, "metamask-profile");

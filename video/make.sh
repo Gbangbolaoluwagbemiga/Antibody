@@ -16,5 +16,15 @@ if [ "${DEMO_WALLET:-metamask}" = metamask ] && [ -z "${METAMASK_EXT:-}" ]; then
   METAMASK_EXT="$("$here/metamask.sh")"; export METAMASK_EXT
 fi
 if [ $# -ge 1 ]; then node "$here/voice.mjs" --from "$1"; else node "$here/voice.mjs"; fi
+# The attack scene fires a real sandwich through the dev server's copy of api/attack.ts, with the
+# keys and addresses from contracts/.env.
+if [ -f "$here/../contracts/.env" ]; then set -a; . "$here/../contracts/.env"; set +a; fi
+export ATTACK_API=1 VITE_ATTACK_API=1
+# The attack's own wallets, shared with no keeper, so no other transaction can take their nonces.
+if [ -n "${ATTACK_ATTACKER_KEY:-}" ]; then export DEMO_ATTACKER_KEY="$ATTACK_ATTACKER_KEY" DEMO_VICTIM_KEY="$ATTACK_VICTIM_KEY"; fi
+# Playwright reuses a dev server already on its port, which would lack the attack endpoint.
+if lsof -nP -iTCP:5174 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "port 5174 is in use: stop that dev server first (the recording starts its own)" >&2; exit 1
+fi
 (cd "$here/../frontend" && pnpm exec playwright test -c playwright.demo.config.ts --reporter=line)
 node "$here/assemble.mjs"

@@ -5,23 +5,33 @@
     {
       "id": "01-intro",
       "scene": "Landing page, full screen.",
-      "text": "Hi, my name is Oluwagbemiga, and this is my project submission for the uniswap hookathon. It is called Antibody.",
-      "say": "Hi, my name is Oh-loo-wah-gbeh-mee-gah, and this is my project submission for the Uniswap hookathon. It is called Antibody."
+      "text": "Hi, I'm Oluwagbemiga, and this is Antibody, my submission for the Uniswap hookathon.",
+      "say": "Hi, I'm Oh-loo-wah-gbeh-mee-gah, and this is Antibody, my submission for the Uniswap hookathon."
     },
     {
       "id": "02-problem",
       "scene": "Landing page, scrolling slowly.",
-      "text": "Here is the problem. When you hand your liquidity to an active manager on Uniswap, you have no honest way to know whether they helped."
+      "text": "Here's the problem it solves. When you hand your liquidity to an active manager on Uniswap, there's no honest way to tell whether they actually helped."
     },
     {
       "id": "03-problem",
       "scene": "Landing page, scrolling on.",
-      "text": "If ETH goes up, the vault goes up, and the manager is paid for a market they did not move. And if the vault prices itself at spot, a single swap can push that price, so someone can deposit cheap, withdraw dear, or inflate the manager's fee."
+      "text": "If ETH rises, the vault rises, and the manager gets paid for a market they didn't move. And if a vault prices itself at spot, one swap can push that price, so someone deposits cheap, withdraws dear, or inflates the manager's fee."
+    },
+    {
+      "id": "03b-attack",
+      "scene": "Click The attack. Run a live sandwich attack; three legs land in one block, and the closing leg is flagged.",
+      "text": "Antibody started as a hook that protects pools, so let me show that first. This fires a real sandwich attack on Unichain, right now: three transactions in one block. The hook catches the attacker's closing trade and charges it the five percent ceiling, paid to the pool's LPs, so the attack loses money."
+    },
+    {
+      "id": "03c-quote",
+      "scene": "Click Try it. Drag the trade-size slider; the quote stays at the base fee for an ordinary trader.",
+      "text": "Any wallet or router can ask the hook what a trade will pay, live, before sending it. An ordinary trader pays the base fee, even at size."
     },
     {
       "id": "04-answer",
       "scene": "Click Curated vaults. The vaults page opens.",
-      "text": "Antibody fixes this. Every vault is measured against a passive benchmark: its own positions, frozen at the start of each period. The curator is paid only for beating it."
+      "text": "Now the main event. Antibody uses that same hook to make curated liquidity honest. Every vault is measured against a passive benchmark: its own positions, frozen at the start of each period. The curator is paid only for beating it."
     },
     {
       "id": "05-leaderboard",
@@ -91,7 +101,7 @@
     {
       "id": "17-backtest",
       "scene": "Verify page, scrolling to the limitations.",
-      "text": "I also replayed a full day of real mainnet USDC and WETH swaps through these contracts. It found three bugs, and it changed how the hook prices large trades, so ordinary whales are no longer taxed. Then the standard ERC-4626 test suite caught one more. All of them are fixed in what you see live."
+      "text": "I also replayed a full day of real mainnet swaps through these contracts. It found three bugs, changed how the hook prices large trades, and compared three ways to choose a pool: staying put, chasing APR, and following flow quality. The ERC-4626 test suite caught one more bug. Every one of them is fixed in what you see live."
     },
     {
       "id": "18-close",

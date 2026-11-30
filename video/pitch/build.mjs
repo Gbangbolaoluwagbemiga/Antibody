@@ -22,7 +22,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const video = join(here, "..");
 const demo = join(video, "build");
 const work = join(here, "build");
-const out = join(video, "out", "antibody-pitch-x.mp4");
+const final = join(video, "out", "antibody-pitch-x.mp4");
+const out = join(video, "out", "antibody-pitch-x-1.0x.mp4");
+// The film is exported at SPEED (default 1.2×), voice included; the 1.0× master is kept beside it.
+const SPEED = Number(process.env.SPEED ?? 1.2);
 const require = createRequire(join(video, "..", "frontend", "package.json"));
 const { chromium } = require("@playwright/test");
 
@@ -81,7 +84,7 @@ for (const s of segs) {
   t += s.D;
 }
 const total = t;
-if (total > cfg.maxSeconds) throw new Error(`pitch runs ${total.toFixed(1)}s, over ${cfg.maxSeconds}s: shorten the script`);
+if (total / SPEED > cfg.maxSeconds) throw new Error(`pitch runs ${(total / SPEED).toFixed(1)}s at ${SPEED}×, over ${cfg.maxSeconds}s: shorten the script`);
 
 // ── 2. the demo recording's scene clock (same map as assemble.mjs) ──
 const marks = JSON.parse(readFileSync(join(demo, "marks.json"), "utf8"));
@@ -242,5 +245,8 @@ ff([...vin, ...ain, "-filter_complex", `${xf.join(";")};${amix}`, "-map", "[vout
   "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", "18", "-maxrate", "12M", "-bufsize", "24M", "-pix_fmt", "yuv420p",
   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", "-t", total.toFixed(3), out]);
 
-console.log(`${segs.length} segments, ${total.toFixed(1)}s → ${out} (${len(out).toFixed(1)}s)`);
+ff(["-i", out, "-filter_complex", `[0:v]setpts=PTS/${SPEED}[v];[0:a]atempo=${SPEED}[a]`, "-map", "[v]", "-map", "[a]",
+  "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-r", String(FPS),
+  "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final]);
+console.log(`${segs.length} segments, ${total.toFixed(1)}s at 1.0× → ${final} at ${SPEED}× (${len(final).toFixed(1)}s)`);
 for (const s of segs) console.log(`  ${s.id} ${s.anim ? "anim " + s.anim : s.card ? "card " + s.card : "footage " + s.footage.join("+")}  ${s.D.toFixed(1)}s`);

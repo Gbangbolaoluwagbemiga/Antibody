@@ -49,6 +49,7 @@ export function AttackButton({ baseFee }: { baseFee: number }) {
    */
   const isLocal =
     typeof window !== "undefined" &&
+    !import.meta.env.VITE_ATTACK_API && // the dev server serves the endpoint itself (vite.config.ts)
     /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
 
   /**

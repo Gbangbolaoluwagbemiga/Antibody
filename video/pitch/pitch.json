@@ -1,7 +1,7 @@
 {
   "voice": "Samantha",
   "rate": 188,
-  "maxSeconds": 67,
+  "maxSeconds": 60,
   "segments": [
     {
       "id": "p01-hook",
@@ -23,6 +23,23 @@
       "id": "p04b-sandwich",
       "anim": "sandwich",
       "text": "The same hook still stops sandwiches: the closing trade pays up to five percent, so the attack loses money."
+    },
+    {
+      "id": "p04c-attack",
+      "footage": [
+        "03b-attack"
+      ],
+      "crop": [
+        460,
+        40,
+        1240,
+        698
+      ],
+      "window": [
+        10.5,
+        18.6
+      ],
+      "text": "Live on Unichain: three legs in one block, and the exit is caught."
     },
     {
       "id": "p05-live",
@@ -114,8 +131,8 @@
     {
       "id": "p10-proof",
       "anim": "proof",
-      "text": "228 tests, a real mainnet day replayed, live around the clock.",
-      "say": "Two hundred and twenty-eight tests, a real mainnet day replayed, live around the clock."
+      "text": "237 tests, a real mainnet day replayed, live around the clock.",
+      "say": "Two hundred and thirty-seven tests, a real mainnet day replayed, live around the clock."
     },
     {
       "id": "p11-close",
