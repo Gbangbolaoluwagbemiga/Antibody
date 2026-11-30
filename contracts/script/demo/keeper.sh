@@ -89,7 +89,25 @@ curate_all() {
   done
 }
 
+# Gas, checked every FUEL_EVERY flows. An empty account fails every transaction it sends, and the
+# market quietly drifts until every vault pauses: that happened once, for ten days, unnoticed.
+FUEL_EVERY=${FUEL_EVERY:-40}
+FUEL_LOW_WEI=${FUEL_LOW_WEI:-2000000000000000} # 0.002 ETH
+declare -a FUEL_ADDRS=("$(cast wallet address --private-key "$FLOW_KEY")" "$(cast wallet address --private-key "$ARB_KEY")" "${CURATOR_ADDRS[@]}")
+fuel() {
+  local a wei
+  for a in "${FUEL_ADDRS[@]}"; do
+    wei=$(read_chain cast balance "$a") && is_uint "$wei" || continue
+    if awk -v w="$wei" -v l="$FUEL_LOW_WEI" 'BEGIN { exit !(w + 0 < l + 0) }'; then
+      log "LOW FUEL: $a has $(cast from-wei "$wei") ETH. Top it up, or every transaction it sends will fail."
+    else
+      log "fuel: $a $(cast from-wei "$wei") ETH"
+    fi
+  done
+}
+
 log "keeper on chain $CHAIN, registry $REGISTRY, ${#CURATORS[@]} curator key(s)"
+fuel
 step=0
 while true; do
   step=$((step + 1))
@@ -100,5 +118,6 @@ while true; do
     run script/12_Keeper.s.sol --sig 'arbitrage()' --private-key "$ARB_KEY"
   fi
   if ((step % CURATE_EVERY == 0)); then curate_all; fi
+  if ((step % FUEL_EVERY == 0)); then fuel; fi
   sleep "$FLOW_EVERY"
 done
