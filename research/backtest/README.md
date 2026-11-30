@@ -1,7 +1,7 @@
 # A day of mainnet flow, replayed through Antibody
 
 Every swap the Uniswap v3 USDC/WETH 0.05% and 0.30% pools saw over blocks 26,401,801–26,409,000
-(one day, 8,262 swaps, 2,618 distinct senders), replayed through real Antibody pools and four
+(one day, 8,262 swaps, 2,618 distinct senders), replayed through real Antibody pools and six
 curated vaults. Reported in dollars, losses included.
 
 ```
@@ -53,6 +53,37 @@ number: value against the vault's frozen positions, summed over settled periods.
 - The premium is not a forecast of income. It is what Antibody would have charged on mainnet's
   actual flow, and some of that flow might not have traded at the higher fee.
 
+## Choosing a pool: passive vs. APR-chasing vs. flow quality
+
+Three ±10% vaults with the same $1M, starting in the same 0.05% pool, differing only in how they
+choose where to sit. The two that move decide once per four-hour period, just after it settles,
+so the protocol's edge measures whether moving beat staying.
+
+- **Passive** never moves.
+- **APR-chasing** moves to the pool that paid the most fees per unit of liquidity last period. This
+  is how curators choose today.
+- **Flow quality** moves to the pool `AntibodyFlowLens` ranks first: the most base-fee income from
+  volume the hook did not flag, per unit of liquidity.
+
+| ±10% vault | LP vs holding, all fees | LP vs holding, **base fee only** | Edge (protocol) | Moves | Periods in 0.05% / 0.30% |
+|---|---:|---:|---:|---:|---:|
+| Passive | **+$27,331** | −$2,402 | +$2,490 | 0 | 6 / 0 |
+| APR-chasing | +$24,449 | −$2,081 | +$2,458 | 2 | 5 / 1 |
+| Flow quality | +$21,209 | **−$1,221** | **+$2,920** | 1 | 1 / 5 |
+
+- **Excluding Antibody's premium, flow quality lost the least to holding**, about half what passive
+  lost and $860 less than APR-chasing. It also had the highest edge: moving beat staying.
+- **Including the premium, staying put won.** On this day the 0.05% pool's flagged flow paid
+  Antibody's premium, and flow quality left that pool for the 0.30% one after the first period.
+  This is a real effect of the design, not noise. Antibody makes the flow LPs lose to pay LPs, and
+  that weakens the case for leaving a pool whose flow is flagged. Whether that flow would still
+  trade at the higher fee is the one thing a replay cannot know, which is why the premium is
+  reported separately throughout.
+- APR-chasing spent five periods in the 0.05% pool and moved once to the 0.30% pool and back.
+  Ranking by total fees, it could not tell which fees came from flagged flow.
+- One day, six decisions each: this shows the mechanism working on real flow, not a statistically
+  settled ranking.
+
 ## What Antibody charged, by signal
 
 | Signal | Before: ungated, k = 3 | **Shipped: repeat traders, k = 3** | Shipped, k = 10 |
@@ -74,7 +105,7 @@ a whale on a fresh address pays the base fee. A sandwich split across fresh addr
 caught by BlockReversal, which consults no identity. The UHI10 tests that encoded "a fresh address
 still pays for size" were rewritten to state the new rule, and new tests pin both sides.
 
-Raw results: `contracts/deployments/backtest-results-k3.json` and `-k10.json`.
+Raw results: `contracts/deployments/backtest-results-k3.json` (all six vaults) and `-k10.json`.
 
 ## Defects this replay found, both fixed
 

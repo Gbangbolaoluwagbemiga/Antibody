@@ -80,6 +80,34 @@ contract KeeperScript is CurationBase {
         console.log(sellWeth ? "  sold tWETH" : "  bought tWETH", wethSize);
     }
 
+    /// @notice An aggressive trader, so the flow record has something to see: one address, three
+    ///         outsized swaps back to back in one pool, rotating pools by `seed`. A repeat trader with
+    ///         outsized trades inside eight blocks is what the hook's size detector charges, so this
+    ///         volume is flagged, and the pool's flagged share rises. Disclosed as staged in the docs.
+    /// @dev Run without --slow so the three land within a few blocks of each other.
+    function toxic(uint256 seed) external {
+        _uniswap();
+        address weth = _read("weth");
+        address usdc = _read("usdc");
+        PoolKey memory key = _key(seed % 3);
+        bool wethIsToken0 = Currency.unwrap(key.currency0) == weth;
+        uint256 size = 8e18;
+        uint160 p = _sqrtPrice(key);
+        uint256 usdcSize = wethIsToken0 ? _token0InToken1(size, p) : _token1InToken0(size, p);
+
+        vm.startBroadcast();
+        _topUp(weth, msg.sender, 100e18);
+        _topUp(usdc, msg.sender, 300_000e6);
+        _approveRouter(weth, msg.sender);
+        _approveRouter(usdc, msg.sender);
+        for (uint256 i = 0; i < 3; i++) {
+            bool sellWeth = i % 2 == 0;
+            _swap(key, sellWeth == wethIsToken0, sellWeth ? size : usdcSize, msg.sender);
+        }
+        vm.stopBroadcast();
+        console.log("toxic: burst in pool spacing", uint256(int256(key.tickSpacing)));
+    }
+
     // ─────────────────────────────────────────────────────────────────────────────
     // Arbitrage
     // ─────────────────────────────────────────────────────────────────────────────

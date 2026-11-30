@@ -19,6 +19,7 @@ const ADDRESSES: Array<[string, string]> = [
   ["UHI11 · CuratorRegistry", CURATION.registry],
   ["UHI11 · AntibodyBenchmark", CURATION.benchmark],
   ["UHI11 · StrategyMigrator", CURATION.migrator],
+  ...(CURATION.lens ? ([["UHI11 · AntibodyFlowLens", CURATION.lens]] as Array<[string, string]>) : []),
   ["UHI11 · tUSDC (6 decimals)", CURATION.usdc],
   ["UHI11 · tWETH (18 decimals)", CURATION.weth],
 ];
@@ -27,6 +28,7 @@ const LIMITS = [
   ["The statistical detector can be desensitised.", "An attacker repeatedly trading large sizes drags the mean and deviation upward, widening what counts as normal. At α = 1/16 that costs roughly 16 swaps of sustained penalty. It does not defeat sandwich detection — the structural signals consult no baseline at all."],
   ["SizeAnomaly charges only traders in a burst.", "A day of real mainnet flow showed the original rule taxing the trades that carried 47% of all volume, mostly aggregator flow. It now fires only when the same trader traded the pool within 8 blocks: 9.6% of volume on the same day. The cost is deliberate: a whale on a fresh address pays the base fee. Sandwiches across fresh addresses are still caught by BlockReversal, which uses no identity."],
   ["SizeAnomaly does not distinguish attacker from victim.", "A victim in a burst of their own, making an unusually large trade, pays the anomaly fee too. Only the structural detectors tell the two apart."],
+  ["Flow quality counts a sandwich's first leg as clean.", "It looks ordinary until the exit arrives. Same-block arbitrage is counted as flagged, which is right for LPs but means flagged is not the same as malicious. The live demo's flagged flow comes from a staged aggressive trader the keeper runs; the detection is real."],
   ["Detection is at the exit, not the entry.", "The victim's fill has already occurred. Antibody makes sandwiching unprofitable, not impossible."],
   ["Multi-EOA attackers draw three quarters, not the ceiling.", "A gated reversal under two addresses is inference rather than proof of common control, so it is priced below same-origin on purpose."],
   ["It catches 35 of 39 real sandwiches, not 39 of 39.", "Requiring a victim in between took false positives on ordinary mainnet blocks from 133 of 322 — 41% — down to 0, and cost 4 detections. Those 5 are unrecoverable by a hook: afterSwap sees one swap and two storage words, not the whole block. The specific gap is when the run's opener is also the party in the middle — there is no third slot for them, so the exit reads as the victim closing their own position."],

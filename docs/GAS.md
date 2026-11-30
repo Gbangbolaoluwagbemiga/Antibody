@@ -18,10 +18,10 @@ The test is `contracts/test/AntibodyGas.t.sol`; it writes `contracts/deployments
 | Swap | Gas | vs no hook |
 |---|---:|---:|
 | Same swap, pool with no hook | 126,746 | — |
-| Antibody, first swap in its block | 167,511 | +40,765 (+32%) |
-| Antibody, a second trader continuing the block's run | 175,822 | +49,076 (+39%) |
-| Antibody, a trader's first swap ever | 207,400 | +80,654 (+64%) |
-| Antibody, a swap it flags (size anomaly, repeat trader) | 232,402 | +105,656 |
+| Antibody, first swap in its block | 181,084 | +54,338 (+43%) |
+| Antibody, a second trader continuing the block's run | 183,857 | +57,111 (+45%) |
+| Antibody, a trader's first swap ever | 220,973 | +94,227 (+74%) |
+| Antibody, a swap it flags (size anomaly, repeat trader) | 246,103 | +119,357 |
 
 **On chain**, 60 of the keeper's ordinary swaps through the hook used 162,146 to 167,907 gas
 (median 166,842), the same as the Foundry figure for an ordinary swap.
@@ -30,7 +30,10 @@ What the overhead pays for, per swap:
 
 - the pool's own baseline (mean size, deviation, impact), updated in `afterSwap`;
 - the trader's record and the pool's same-block run, which the sandwich detectors read;
-- the price record the vaults are valued at, written in `beforeSwap` at most once per block.
+- the price record the vaults are valued at, written in `beforeSwap` at most once per block;
+- the pool's flow-quality record (flagged and total volume, one slot), and once per block a copy of
+  it as the previous block left it, which is the version anyone reads. This added about 13,600 gas
+  to the first swap in a block and 8,000 to later ones.
 
 A second trader pushing the same way inside a block costs more than the first because the hook
 records them as the run's possible victim: that is the evidence a sandwich needs, and it is written
@@ -42,10 +45,10 @@ counts them toward the pool's breadth. Only a flagged swap pays for the signal's
 | Operation | Foundry (isolated) | Unichain Sepolia (real receipt) |
 |---|---:|---:|
 | Deposit | 327,137 | [388,747](https://sepolia.uniscan.xyz/tx/0x4960060f2c39d5807225bd98f68918e91c924d71a1f24c9a9b7816d1e7327a68) |
-| Exit to the asset (sells the slice's other token, with a floor) | 375,915 | [387,441](https://sepolia.uniscan.xyz/tx/0xf27dd63bda1b51f279c2534fed56ebc5a073ecf61afa06cef7e296e8a2a661fc) |
+| Exit to the asset (sells the slice's other token, with a floor) | 383,950 | [387,441](https://sepolia.uniscan.xyz/tx/0xf27dd63bda1b51f279c2534fed56ebc5a073ecf61afa06cef7e296e8a2a661fc) |
 | Exit in kind (both tokens, no swap) | 262,298 | [290,138](https://sepolia.uniscan.xyz/tx/0xf1317ee3ab02e102976763a58a1826a2191e8b702c6d3e6b2939e5ab1e28a244) |
 | Move to another curator (migrator) | 578,401 | [647,401](https://sepolia.uniscan.xyz/tx/0x8244fe8843f18177dc178c6ee49e3935176a8d3d29959cc374b6d600464fe7c6) |
-| Curator rebalance: one swap | 383,592 | — |
+| Curator rebalance: one swap | 391,645 | — |
 | Curator rebalance: move a range between pools | 439,698 | — |
 | Settle a period (crystallize + registry report) | 473,949 | [471,203](https://sepolia.uniscan.xyz/tx/0x34fa1cb21b4507556780a2cc1929261dc5de645d5358c8609a0b2520422fbcdc) (previous deployment) |
 

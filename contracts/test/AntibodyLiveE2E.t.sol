@@ -23,6 +23,7 @@ import {AntibodyVault} from "../src/AntibodyVault.sol";
 import {CuratorRegistry} from "../src/CuratorRegistry.sol";
 import {StrategyMigrator} from "../src/StrategyMigrator.sol";
 import {IAntibodySignal} from "../src/interfaces/IAntibodySignal.sol";
+import {AntibodyFlowLens} from "../src/AntibodyFlowLens.sol";
 
 /// @notice End to end, against the contracts actually deployed on Unichain Sepolia.
 ///
@@ -48,6 +49,7 @@ contract AntibodyLiveE2ETest is Test {
     MockERC20 internal usdc;
     MockERC20 internal weth;
     PoolKey[3] internal pools;
+    AntibodyFlowLens internal lens;
 
     address internal user = makeAddr("e2e-user");
     address internal market = makeAddr("e2e-market");
@@ -66,6 +68,7 @@ contract AntibodyLiveE2ETest is Test {
         migrator = StrategyMigrator(vm.parseJsonAddress(d, ".migrator"));
         usdc = MockERC20(vm.parseJsonAddress(d, ".usdc"));
         weth = MockERC20(vm.parseJsonAddress(d, ".weth"));
+        if (vm.keyExistsJson(d, ".lens")) lens = AntibodyFlowLens(vm.parseJsonAddress(d, ".lens"));
         require(registry.vaultCount() >= 2, "run 11_OpenDemoVault for both strategies first");
         tight = AntibodyVault(registry.vaultAt(0));
         wide = AntibodyVault(registry.vaultAt(1));
@@ -109,6 +112,34 @@ contract AntibodyLiveE2ETest is Test {
         (,, bool[2] memory enrolled) = _enrolled();
         assertTrue(enrolled[0] && enrolled[1], "both vaults enrolled by the factory");
         assertTrue(tight.curator() != wide.curator(), "two different curators");
+    }
+
+    /// @notice The deployed lens reads the deployed hook's flow records for the three pools, and a
+    ///         sandwich on the fork shows up in the 0.30% pool's flagged share from the next block.
+    function test_live_flowLens_ranksThePools_andSeesASandwich() public {
+        vm.skip(address(lens) == address(0));
+        assertEq(address(lens.hook()), address(hook), "the lens reads this deployment's hook");
+        PoolKey[] memory keys = new PoolKey[](3);
+        for (uint256 i = 0; i < 3; i++) keys[i] = pools[i];
+        (AntibodyFlowLens.PoolFlow[] memory before, uint256 best) = lens.rank(keys);
+        assertLt(best, 3);
+        uint256 traded;
+        for (uint256 i = 0; i < 3; i++) {
+            assertLe(before[i].toxicShareBps, 10_000);
+            traded += before[i].recentVolume;
+        }
+        assertGt(traded, 0, "the keeper's flow has been recorded");
+
+        // A sandwich in the 0.30% pool, then any swap in a later block to publish it.
+        _nextBlock(2);
+        bool sellWeth = Currency.unwrap(pools[1].currency0) == address(weth);
+        uint256 got = _swapFor(attacker, 1, sellWeth, 5e18); // front-run: sell tWETH
+        _swapFor(user, 1, sellWeth, 1e18); // the victim sells after it, at a worse price
+        _swapFor(attacker, 1, !sellWeth, got); // back-run: buy it back
+        _nextBlock(2);
+        _swapFor(market, 1, sellWeth, 1e16); // any swap in a later block publishes the record
+        (AntibodyFlowLens.PoolFlow[] memory afterward,) = lens.rank(keys);
+        assertGt(afterward[1].toxicShareBps, before[1].toxicShareBps, "the sandwich raised the 0.30% pool's flagged share");
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -352,6 +383,14 @@ contract AntibodyLiveE2ETest is Test {
             _nextBlock(60);
             _trade(0, i % 2 == 0, 5e17);
         }
+    }
+
+    /// @dev Swap an exact input as `who` (who is also tx.origin, the identity the hook keys on).
+    function _swapFor(address who, uint256 pool, bool zeroForOne, uint256 amountIn) internal returns (uint256 out) {
+        vm.prank(who, who);
+        BalanceDelta d = router.swapExactTokensForTokens(amountIn, 0, zeroForOne, pools[pool], "", who, vm.getBlockTimestamp() + 1);
+        int128 o = zeroForOne ? d.amount1() : d.amount0();
+        out = uint256(uint128(o > 0 ? o : -o));
     }
 
     function _nextBlock(uint256 secondsLater) internal {

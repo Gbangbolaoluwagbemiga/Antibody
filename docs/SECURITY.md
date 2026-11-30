@@ -5,7 +5,7 @@ it has been tested, and what static analysis found, so a reviewer can start from
 them.
 
 Scope: `contracts/src/`: `AntibodyHook`, `AntibodyVault`, `AntibodyBenchmark`, `CuratorRegistry`,
-`AntibodyVaultFactory`, `StrategyMigrator`, and the libraries `BaselineMath`, `PositionValue`,
+`AntibodyVaultFactory`, `StrategyMigrator`, `AntibodyFlowLens`, and the libraries `BaselineMath`, `PositionValue`,
 `AntibodyFlags`. Nothing is upgradeable.
 
 ## Who can do what
@@ -34,6 +34,37 @@ invisible to the record until a later block, and the vault refuses to act while 
 leaver gives up 0.57% and the attacker loses more than eleven times that. A front-run past the band makes the
 exit revert, and an in-kind exit leaves nothing to trade against.
 
+## What manipulation costs, measured
+
+**Dragging the price record** (`test/AntibodyRecordManipulation.t.sol`). A price pushed and pulled
+back inside one block is never recorded. To move the record, an attacker has to leave the price
+pushed at the end of every block while arbitrageurs restore it at the start of the next, and pay that
+round trip each time. Pushing 2% per block until the record sits within the vault's 1% guard of
+the pushed price:
+
+| Blocks | Blocks held | Attacker's cost | As share of pool depth |
+|---|---:|---:|---:|
+| 1 s (Unichain) | 337 | 7,026 token1 | 1.73% |
+| 12 s (Ethereum) | 29 | 604 token1 | 0.14% |
+
+The cost is about 21 token1 per block on a $400k-deep pool either way, so it scales with how many
+blocks fit in half the window.
+- **An outsider** gains almost nothing from a dragged record: new shares are priced at the higher of
+  the record and spot valuations, and exits pay what they realise.
+- **A curator** could use it to make a lossy rebalance pass the 0.5% bound. On Unichain that
+  costs 1.7% of the pool's depth for at most about 1% of the vault, so it pays only when the vault
+  is larger than the pool itself.
+- **On slower chains** the cost is lower. A vault there should take a longer window: the factory
+  allows 60 to 3,600 seconds.
+
+**Washing a pool's flow record clean** (`test/AntibodyFlowQuality.t.sol`). Flow quality is
+volume-weighted. Halving a pool's flagged share takes as much unflagged volume as its whole recent
+hour, every unit paying the pool's fee. In the test, washing 8,700 token1 through one-off addresses
+took the flagged share from 79.6% to 38.3% and cost 26 token1 in base fees. Doing it cheaply, from
+one address in a burst, is itself flagged: the share rose to 62.2% instead. The lens is a signal for
+curators and moves no funds itself. A curator who follows a washed signal is still measured by the
+vault against their own book.
+
 ## Identity
 
 The hook groups swaps by `tx.origin`, because the swap's `sender` is the router. It is used only to
@@ -45,9 +76,9 @@ consults no identity.
 
 | Suite | What it checks |
 |---|---|
-| `forge test`: 228 tests | Unit, integration, adversarial and access-control tests, including the regression tests for every defect listed in `SUBMISSION.md` |
-| a16z ERC-4626 property suite: 52 tests (part of the 228) | The standard's rules (previews never overstate, round trips never gain, `max*` limits are honoured), run twice: against an idle vault and against one with its capital deployed in a range (`test/AntibodyERC4626.t.sol`) |
-| 11 invariants and 12 fuzz tests (part of the 228) | Fees never exceed the ceiling or fall below base; shares are always backed; nobody is diluted by another's entry or exit; the vault holds no loose tokens; the range list stays bounded; swaps never revert because of the hook; position values match what closing them pays, to the wei. Also run at ten times the default depth (below). |
+| `forge test`: 237 tests | Unit, integration, adversarial and access-control tests, including the regression tests for every defect listed in `SUBMISSION.md` |
+| a16z ERC-4626 property suite: 52 tests (part of the 237) | The standard's rules (previews never overstate, round trips never gain, `max*` limits are honoured), run twice: against an idle vault and against one with its capital deployed in a range (`test/AntibodyERC4626.t.sol`) |
+| 11 invariants and 12 fuzz tests (part of the 237) | Fees never exceed the ceiling or fall below base; shares are always backed; nobody is diluted by another's entry or exit; the vault holds no loose tokens; the range list stays bounded; swaps never revert because of the hook; position values match what closing them pays, to the wei. Also run at ten times the default depth (below). |
 | `LIVE_E2E=1`: 9 tests | The deployed contracts on a fork of Unichain Sepolia: deposit and exit, in-kind exit, migration, an exit sandwich, a curator trying to dump the vault, a pushed price, a period settling into the registry |
 | `cd frontend && pnpm e2e`: 26 tests | The real app, with real transactions, against the live deployment |
 | `BACKTEST=1` | One day of real mainnet USDC/WETH flow replayed through Antibody pools and four vaults |

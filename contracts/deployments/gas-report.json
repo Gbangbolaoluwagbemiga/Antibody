@@ -3,12 +3,12 @@
   "deposit": 327137,
   "migrate": 578401,
   "rebalanceMove": 439698,
-  "rebalanceSwap": 383592,
+  "rebalanceSwap": 391645,
   "redeemInKind": 262298,
-  "redeemToAsset": 375915,
-  "swapFirstInBlock": 167511,
-  "swapFlagged": 232402,
-  "swapLaterInBlock": 175822,
-  "swapNewTrader": 207400,
+  "redeemToAsset": 383950,
+  "swapFirstInBlock": 181084,
+  "swapFlagged": 246103,
+  "swapLaterInBlock": 183857,
+  "swapNewTrader": 220973,
   "swapPlain": 126746
 }

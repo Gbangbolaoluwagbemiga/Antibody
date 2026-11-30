@@ -42,16 +42,16 @@ Measured on 30 Nov 2026:
 
 | | At UHI10 (`acaf5a5`) | Now |
 |---|---:|---:|
-| Contracts in `src/` | 3 files, 935 lines | 10 files, 2,542 lines |
-| Contract lines added since | | +1,633 (−26) |
-| Test files | 10 | 26 |
-| Test lines added since | | +4,597 (−112) |
-| Frontend and browser e2e lines added since | | +2,684 |
-| Commits since | | 43, dated 10–30 Nov |
+| Contracts in `src/` | 3 files, 935 lines | 11 files, 2,688 lines |
+| Contract lines added since | | +1,780 (−27) |
+| Test files | 10 | 27 |
+| Test lines added since | | +5,075 (−112) |
+| Frontend and browser e2e lines added since | | +2,835 |
+| Commits since | | 45+, dated 10 Nov – 1 Dec |
 
-Six of the ten contracts are new: `AntibodyVault`, `CuratorRegistry`, `AntibodyBenchmark`,
-`AntibodyVaultFactory`, `StrategyMigrator` and `PositionValue`. The hook itself changed by
-+228/−26.
+Seven of the eleven contracts are new: `AntibodyVault`, `CuratorRegistry`, `AntibodyBenchmark`,
+`AntibodyVaultFactory`, `StrategyMigrator`, `AntibodyFlowLens` and `PositionValue`. The hook itself
+changed by +279/−27.
 
 ## What is new
 
@@ -63,58 +63,66 @@ Six of the ten contracts are new: `AntibodyVault`, `CuratorRegistry`, `AntibodyB
 | `AntibodyVaultFactory.sol` | 85 new | Anyone can open a vault, but only from the verified vault code (checked by hash). The factory enrols each vault in the registry. |
 | `StrategyMigrator.sol` | 64 new | Move from one curator's vault to another's in one transaction, as PoolManager claims. No token transfer, no swap, no price impact. |
 | `PositionValue.sol` | 80 new | Position principal and fees. Proven to the wei against what closing real positions pays. |
-| `AntibodyHook.sol` | +228 / −26 | Added a truncated price record (OpenZeppelin's packaging of Panoptic's oracle) and per-tier base fees. Fixed size-ratio measurement for exact-output and token1 swaps. Changed SizeAnomaly to charge only traders in a burst (see the backtest). |
+| `AntibodyFlowLens.sol` | 70 new | Ranks pools by flow quality: base-fee income from volume the hook did not flag, per unit of liquidity. The Flow curator follows it. |
+| `AntibodyHook.sol` | +279 / −27 | Added a truncated price record (OpenZeppelin's packaging of Panoptic's oracle), per-tier base fees, and each pool's flow quality: the share of recent volume it flagged, decaying with a one-hour half-life and published a block late. Fixed size-ratio measurement for exact-output and token1 swaps. Changed SizeAnomaly to charge only traders in a burst (see the backtest). |
 
-Tests: 228 passing (`forge test`), including a16z's ERC-4626 property suite run against both an idle
+Tests: 237 passing (`forge test`), including a16z's ERC-4626 property suite run against both an idle
 and a deployed vault (52 tests). Plus opt-in suites:
 
 - `LIVE_E2E=1 forge test --match-contract AntibodyLiveE2E` forks Unichain Sepolia. It drives the
   **deployed** contracts through deposit and exit, in-kind exit, migration, a sandwich on an exit, a
-  curator trying to dump the vault, a pushed price, and a full period settling into the registry.
+  curator trying to dump the vault, a pushed price, a full period settling into the registry, and the
+  deployed flow lens seeing a sandwich (10 tests).
 - `BACKTEST=1 forge test --match-contract AntibodyBacktest --gas-limit 900000000000` replays a day of
   real mainnet flow ([report](research/backtest/README.md)).
 - `GAS_REPORT=1 forge test --match-contract AntibodyGas --isolate -vv` measures every operation, each as
   its own transaction ([docs/GAS.md](docs/GAS.md)).
 - `cd frontend && E2E_PRIVATE_KEY=0x… pnpm e2e` drives the **real frontend** against the live
-  deployment in a browser (26 tests): every page and number against chain, then a depositor's whole
+  deployment in a browser (27 tests): every page and number against chain, then a depositor's whole
   journey signed and sent for real — mint, deposit, exit to tUSDC, exit in kind, move curator, settle.
   Deposits, in-kind exits and moves are checked to contain no swap. It found five frontend defects,
   all fixed, including an in-kind exit that ran out of gas when a wallet sent the bare estimate.
 
 ## Cost and security
 
-- **Gas** ([docs/GAS.md](docs/GAS.md)): the hook adds about 41,000 gas to an ordinary swap (+32% over the
-  same swap with no hook); 60 of the keeper's real swaps through it used a median of 166,842. Every
+- **Gas** ([docs/GAS.md](docs/GAS.md)): the hook adds about 54,000 gas to an ordinary swap, the first
+  in its block (+43% over the same swap with no hook), of which about 13,600 is the flow-quality
+  record. Every
   vault operation is measured too (deposit about 327k, exit in kind 262k, settling a period 474k), and
   checked against real receipts on Unichain Sepolia.
 - **Security** ([docs/SECURITY.md](docs/SECURITY.md)): what each role can and cannot do, with the bounds
   the contracts enforce. Slither (all 100 detectors) reported 67 results; each was read against the
-  code, and none needed a change. All 23 fuzz and invariant tests also pass at ten times their default
-  depth (about 1.8 million random calls). Not audited.
-- **Settled on chain**: the keeper settles every finished period, so the record grows through judging.
-  (The first deployment's two vaults each closed a period and had capacity cut, to 0.91× and 0.84×;
-  the vault was redeployed on 16 Nov with the ERC-4626 fix, finding 6, and its registry started fresh.)
-- **Three curators, three strategies**: Tight (±600 ticks in the 0.05% pool, re-centred whenever
-  the price reaches the outer quarter of its range), Wide (±3,000 ticks in the 0.30% pool, left in
-  place), and Passive (±3,000 ticks in the 0.05% pool), placed once and never touched again, because
-  the keeper does not hold its key. Passive is the control the other two are ranked against.
-- **Every vault has settled two periods on chain.** In the first, all three beat their benchmark
-  (Tight +103 bps, Wide +162, Passive +86), because the first period's benchmark is the deposit held
-  idle (see Known limitations). In the second, none moved its book, and each matched its benchmark
-  exactly: 0 bps, no fee. From 18 Nov, Tight re-centres, so its record can now part from the control's.
+  code, and none needed a change. The fuzz and invariant tests also pass at ten times their default
+  depth. Not audited.
+- **Manipulation, priced** ([docs/SECURITY.md](docs/SECURITY.md)): dragging the price record 1% costs
+  1.73% of the pool's depth at 1-second blocks (0.14% at 12-second blocks, where a vault should take a
+  longer window). Halving a pool's flagged share costs the base fee on as much volume as its recent
+  hour, and a single washer in a burst is flagged itself.
+- **The registry has judged real curators.** In the 16–30 Nov deployment
+  ([registry](https://sepolia.uniscan.xyz/address/0x9a493043651469ed6d880bD295F2fa3ca1bd4895)) three
+  vaults settled five periods each. Tight, re-centring from 18 Nov, trailed doing nothing in every
+  period after (−4, −13, −71 bps); the registry turned its score negative and cut its capacity to
+  0.85×. The two that never moved their books matched their benchmarks to exactly 0 bps and earned no
+  fee. (The first period's +86 to +162 bps for all three is the first-period limitation below.)
+- **Three curators, three strategies, live now**: Tight (±600 ticks in the 0.05% pool, re-centred
+  whenever the price reaches the outer quarter of its range), Flow (±3,000 ticks in whichever pool the
+  lens ranks cleanest, moved when another is half again better), and Passive (±3,000 ticks in the
+  0.05% pool), placed once and never touched again, because the keeper does not hold its key. The
+  keeper settles every period, so the record grows through judging.
 
 ## Live on Unichain Sepolia
 
 | Contract | Address |
 |---|---|
-| AntibodyHook | `0x760eF767F0222722bC8ac42d44B98Aa67390f0c0` |
-| AntibodyVaultFactory | `0x0C53F0dED59cBd42a18DCEF115EC369aD4Ca358b` |
-| CuratorRegistry | `0x9a493043651469ed6d880bD295F2fa3ca1bd4895` |
-| AntibodyBenchmark | `0x0aE639D95f8DcD9D8aC7DAC0d7d35a8e087f188d` |
-| StrategyMigrator | `0x5BeD03A622FB269c8C689891A799EEeddC6348AE` |
-| Vault "Tight" (0.05%, curator `0x3Be7…8E41`) | `0xdbeCA199dB30b138F0127c28D31FDeb5c5d7409D` |
-| Vault "Wide" (0.30%, curator `0xc2Fa…5b35`) | `0x134a95C1bad98C466497752AF97FCbC8A4dfd05a` |
-| Vault "Passive" (0.05%, curator `0xD220…dD54`, never rebalanced) | `0x73c522508A8dFa86acE47FA01bD3B50AfADAb79a` |
+| AntibodyHook | `0x88a9a162fF1B88C5C4cAe576a5A9D80248CCb0c0` |
+| AntibodyVaultFactory | `0x24B7EB494E871Ae0d0302F47ceaBEC0EB7F18Fe7` |
+| CuratorRegistry | `0x8B7A847e486B13fd8b5D0a2E86E00F879d1771c6` |
+| AntibodyBenchmark | `0xe6654A8A10aEd7e79710c4fA91693c764F563546` |
+| StrategyMigrator | `0xBc7179819571614dDa39cD1A7f5F5e7A41A43Cf1` |
+| AntibodyFlowLens | `0xc762145d4961f57fBd7Eb4D9D0CD20122f320D1d` |
+| Vault "Tight" (0.05%, re-centres, curator `0x3Be7…8E41`) | `0x148235A5bd8E1273823dD1cA4654AF9b9D665225` |
+| Vault "Flow" (follows the lens, curator `0xc2Fa…5b35`) | `0x3e176EA93Dc1079D9D440ffAb5Ac5974C14CeBB4` |
+| Vault "Passive" (0.05%, curator `0xD220…dD54`, never rebalanced) | `0x5Fe794C6dd9b6Bb4f0ea9b0b9172D271291211DB` |
 
 `scripts/check-bytecode.sh` compares every one of these, vaults included, against what this
 repository compiles to, with immutables masked.
@@ -155,6 +163,11 @@ its own pools' hook. Gamma's January 2024 loss (deposits priced at a pushed spot
 guard set too loose) is the failure Antibody's valuation is built against.
 
 ## Known limitations
+
+- **Flow quality counts a sandwich's first leg as clean** (it is only known for what it was once the
+  exit arrives), and counts same-block arbitrage as flagged (correct for LPs, but flagged does not
+  mean malicious). Antibody's premium makes flagged flow pay LPs, which in the replay made staying in
+  a flagged pool the better choice. The live demo's flagged flow comes from a staged aggressive trader.
 
 - **The benchmark is the vault's own frozen positions.** It measures whether the curator's moves
   beat doing nothing with the same book, not whether providing liquidity beat holding. The backtest

@@ -9,7 +9,7 @@
 #
 # Checks every contract of the UHI11 curation deployment recorded in
 # contracts/deployments/curation-<chainId>.json: the hook, the factory and the benchmark and
-# registry it created, the migrator, and every vault in the registry.
+# registry it created, the migrator, the flow lens, and every vault in the registry.
 #
 # The UHI10 hook (HOOK_ADDRESS in .env) was built from UHI10's source and compiler settings, so it
 # is checked from that commit, not this one:   git checkout acaf5a5 && scripts/check-bytecode.sh uhi10
@@ -62,6 +62,9 @@ check Factory       AntibodyVaultFactory.sol/AntibodyVaultFactory.json "$(get fa
 check Benchmark     AntibodyBenchmark.sol/AntibodyBenchmark.json       "$(get benchmark)"
 check Registry      CuratorRegistry.sol/CuratorRegistry.json           "$(get registry)"
 check Migrator      StrategyMigrator.sol/StrategyMigrator.json         "$(get migrator)"
+if LENS=$(get lens 2>/dev/null) && [ -n "$LENS" ] && [ "$LENS" != "null" ]; then
+  check FlowLens    AntibodyFlowLens.sol/AntibodyFlowLens.json         "$LENS"
+fi
 REGISTRY=$(get registry)
 n=$(cast call "$REGISTRY" 'vaultCount()(uint256)' --rpc-url "$RPC")
 for ((i = 0; i < n; i++)); do

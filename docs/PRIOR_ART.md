@@ -142,6 +142,9 @@ Antibody:
    those pools, rather than at spot or at an oracle a vault owner chooses.
 4. **Lets a depositor move between managers as PoolManager claims**, with no swap and no token
    transfer.
+5. **Ranks pools by the share of their flow the pool's own hook flagged**, published a block late so
+   no trade can move it within its block (`AntibodyFlowLens`). APR-based curation, which is what the
+   others rank by, counts every fee alike.
 
 ## What others have that Antibody does not
 

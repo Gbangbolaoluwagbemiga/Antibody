@@ -151,8 +151,9 @@ forge script script/12_Keeper.s.sol --sig 'curate(address)' <vault> \
 
 ## 5. Where the edge is
 
-The demo bots are deliberately simple. Wide puts idle capital into one wide range and leaves it
-there. Tight follows the price: when spot reaches the outer quarter of its range, it removes the
+The demo bots are deliberately simple. Flow follows the cleanest flow: it sits in the pool
+`AntibodyFlowLens` ranks first, and moves when another pool's clean fee rate is half again better
+(`_follow` in `12_Keeper.s.sol`). Tight follows the price: when spot reaches the outer quarter of its range, it removes the
 range and adds one centred on spot, in a single rebalance with no swap (`_recentre` in
 `12_Keeper.s.sol`). The Passive vault is placed once and never touched again. It is the control
 the others are ranked against. To rehearse a re-centre on a fork, `moveTo(tick)` pushes the price
@@ -164,8 +165,11 @@ A curator who wants to beat the control has to do something better, for example:
   to re-centre, and how wide, is where the skill is.)
 - **Follow the fees between tiers.** The same pair trades in the 0.05%, 0.30% and 1% pools, and
   moving liquidity between them costs no swap.
-- **Read the hook's toxicity signal.** Antibody classifies each pool's flow on chain (see
-  `IAntibodySignal`). A pool being sandwiched is one to step away from, or to widen in.
+- **Read the pools' flow quality.** The hook records what share of each pool's recent volume it
+  flagged (`AntibodyHook.flowQuality`), and `AntibodyFlowLens.rank(pools)` turns that into base-fee
+  income from unflagged flow per unit of liquidity. Fee APR cannot tell those fees apart. Note what
+  the mainnet replay found (research/backtest): Antibody's premium makes flagged flow pay LPs, so
+  leaving a flagged pool is not always right.
 
 Whichever you choose, the vault measures the result itself, against your own book, at a price nobody
 can push.

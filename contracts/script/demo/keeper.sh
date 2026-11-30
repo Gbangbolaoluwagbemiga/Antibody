@@ -11,6 +11,8 @@
 #   FLOW_KEY     ordinary two-way flow, one swap every FLOW_EVERY seconds
 #   ARB_KEY      re-aligns the 0.30% and 1% pools to the price source every ARB_EVERY flows
 #   CURATOR_KEYS space-separated; each curator's vaults are stepped every CURATE_EVERY flows
+#   (FLOW_KEY)   also runs an aggressive trader every TOXIC_EVERY flows: a burst of outsized swaps
+#                in one pool, rotating, which the hook flags, so the pools' flow quality differs
 #   (ARB_KEY)    also settles any vault whose period is over, on the same cadence, so curators'
 #                records keep accruing in the registry without anyone having to remember.
 #
@@ -31,6 +33,7 @@ RPC="${KEEPER_RPC_URL:-${UNICHAIN_SEPOLIA_RPC_URL:-https://unichain-sepolia-rpc.
 FLOW_EVERY=${FLOW_EVERY:-20}
 ARB_EVERY=${ARB_EVERY:-3}
 CURATE_EVERY=${CURATE_EVERY:-30}
+TOXIC_EVERY=${TOXIC_EVERY:-20} # 0 turns the aggressive trader off
 
 : "${FLOW_KEY:?set FLOW_KEY}"; : "${ARB_KEY:?set ARB_KEY}"
 read -r -a CURATORS <<< "${CURATOR_KEYS:-}"
@@ -63,6 +66,8 @@ declare -a CURATOR_ADDRS=()
 for key in "${CURATORS[@]}"; do CURATOR_ADDRS+=("$(cast wallet address --private-key "$key")"); done
 
 run() { forge script "$@" --rpc-url "$RPC" --broadcast --slow 2>&1 | grep -E "^  [a-zA-Z]|Error|revert" | grep -v "Sensitive\|saved"; }
+# Without --slow: the transactions go out back to back and land within a few blocks.
+run_fast() { forge script "$@" --rpc-url "$RPC" --broadcast 2>&1 | grep -E "^  [a-zA-Z]|Error|revert" | grep -v "Sensitive\|saved"; }
 
 curate_all() {
   local n; n=$(read_chain cast call "$REGISTRY" 'vaultCount()(uint256)') && is_uint "$n" || { log "registry unreadable; skipping"; return; }
@@ -116,6 +121,10 @@ while true; do
   if ((step % ARB_EVERY == 0)); then
     log "arbitrage"
     run script/12_Keeper.s.sol --sig 'arbitrage()' --private-key "$ARB_KEY"
+  fi
+  if ((TOXIC_EVERY > 0 && step % TOXIC_EVERY == 0)); then
+    log "aggressive trader"
+    run_fast script/12_Keeper.s.sol --sig 'toxic(uint256)' "$((step / TOXIC_EVERY))" --private-key "$FLOW_KEY"
   fi
   if ((step % CURATE_EVERY == 0)); then curate_all; fi
   if ((step % FUEL_EVERY == 0)); then fuel; fi
