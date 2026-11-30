@@ -26,12 +26,12 @@
     {
       "id": "05-leaderboard",
       "scene": "Cursor moves along the three leaderboard rows, ending on Passive.",
-      "text": "These are three live vaults on Unichain Sepolia, run by three different curators. Tight re-centres as the price moves, Flow follows the cleanest flow, and Passive never touches its positions: it is the control the others must beat. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin."
+      "text": "These are three live vaults on Unichain Sepolia, run by three different curators. Tight re-centres as the price moves, Flow follows the flow lens, and Passive never touches its positions: it is the control the others must beat. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin."
     },
     {
       "id": "05b-flow",
       "scene": "Scroll to Where the flow is clean; cursor moves along the three pool rows.",
-      "text": "This is new. The hook records what share of each pool's last hour of volume it flagged: sandwiches, arbitrage, bursts of outsized trades. A lens ranks the pools by what their clean flow paid LPs, and the Flow curator moves to the cleanest. Fee APR can't tell those fees apart."
+      "text": "This is new. The hook records what share of each pool's last hour of volume it flagged: sandwiches, arbitrage, bursts of outsized trades. A lens ranks the pools by what their clean flow paid LPs, and the Flow curator follows it. Fee APR can't tell those fees apart."
     },
     {
       "id": "06-protections",

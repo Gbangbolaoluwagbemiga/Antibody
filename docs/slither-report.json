@@ -1,7 +1,7 @@
 {
  "tool": "slither 0.11.4",
  "detectors_run": 100,
- "contracts_analyzed": 59,
+ "contracts_analyzed": 60,
  "results": [
   {
    "check": "encode-packed-collision",
@@ -9,6 +9,20 @@
    "confidence": "High",
    "location": "src/AntibodyVaultFactory.sol#L65",
    "description": "AntibodyVaultFactory._deploy(bytes,AntibodyVaultFactory.VaultParams) (src/AntibodyVaultFactory.sol#65-84) calls abi.encodePacked() with multiple dynamic arguments:\n\t- init = abi.encodePacked(vaultCode,abi.encode(config,p.pools,p.name,p.symbol)) (src/AntibodyVaultFactory.sol#78)"
+  },
+  {
+   "check": "weak-prng",
+   "impact": "High",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L777",
+   "description": "AntibodyHook._decayed(uint256,uint256) (src/AntibodyHook.sol#777-782) uses a weak PRNG: \"x - (x * (dt % FLOW_HALF_LIFE)) / (2 * uint256(FLOW_HALF_LIFE)) (src/AntibodyHook.sol#781)\""
+  },
+  {
+   "check": "divide-before-multiply",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyFlowLens.sol#L51",
+   "description": "AntibodyFlowLens.read(PoolKey) (src/AntibodyFlowLens.sol#51-59) performs a multiplication on the result of a division:\n\t- clean = (f.recentVolume * (10_000 - f.toxicShareBps)) / 10_000 (src/AntibodyFlowLens.sol#57)\n\t- f.cleanFeeRate = (clean * f.baseFee * 1e12) / f.liquidity (src/AntibodyFlowLens.sol#58)"
   },
   {
    "check": "divide-before-multiply",
@@ -21,22 +35,29 @@
    "check": "incorrect-equality",
    "impact": "Medium",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L439",
-   "description": "AntibodyHook._assess(PoolId,address,bool,uint256,uint24) (src/AntibodyHook.sol#439-576) uses a dangerous strict equality:\n\t- pl.lastBlock == uint32(block.number) && pl.runZeroForOne != zeroForOne && pl.runVictim != address(0) && pl.runVictim != trader (src/AntibodyHook.sol#517-518)"
+   "location": "src/AntibodyHook.sol#L466",
+   "description": "AntibodyHook._assess(PoolId,address,bool,uint256,uint24) (src/AntibodyHook.sol#466-603) uses a dangerous strict equality:\n\t- pl.lastBlock == uint32(block.number) && pl.runZeroForOne != zeroForOne && pl.runVictim != address(0) && pl.runVictim != trader (src/AntibodyHook.sol#544-545)"
   },
   {
    "check": "incorrect-equality",
    "impact": "Medium",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L439",
-   "description": "AntibodyHook._assess(PoolId,address,bool,uint256,uint24) (src/AntibodyHook.sol#439-576) uses a dangerous strict equality:\n\t- tr.lastBlock == uint32(block.number) && tr.lastZeroForOne != zeroForOne && pl.lastBlock == uint32(block.number) && pl.runVictim != address(0) && pl.runVictim != trader && pl.runZeroForOne == tr.lastZeroForOne (src/AntibodyHook.sol#472-474)"
+   "location": "src/AntibodyHook.sol#L466",
+   "description": "AntibodyHook._assess(PoolId,address,bool,uint256,uint24) (src/AntibodyHook.sol#466-603) uses a dangerous strict equality:\n\t- tr.lastBlock == uint32(block.number) && tr.lastZeroForOne != zeroForOne && pl.lastBlock == uint32(block.number) && pl.runVictim != address(0) && pl.runVictim != trader && pl.runZeroForOne == tr.lastZeroForOne (src/AntibodyHook.sol#499-501)"
   },
   {
    "check": "incorrect-equality",
    "impact": "Medium",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L614",
-   "description": "AntibodyHook._immunitySurcharge(address,uint24) (src/AntibodyHook.sol#614-627) uses a dangerous strict equality:\n\t- im.confirmedExits == 0 (src/AntibodyHook.sol#616)"
+   "location": "src/AntibodyHook.sol#L641",
+   "description": "AntibodyHook._immunitySurcharge(address,uint24) (src/AntibodyHook.sol#641-654) uses a dangerous strict equality:\n\t- im.confirmedExits == 0 (src/AntibodyHook.sol#643)"
+  },
+  {
+   "check": "incorrect-equality",
+   "impact": "Medium",
+   "confidence": "High",
+   "location": "src/AntibodyHook.sol#L788",
+   "description": "AntibodyHook.flowQuality(PoolId) (src/AntibodyHook.sol#788-798) uses a dangerous strict equality:\n\t- f.total == 0 (src/AntibodyHook.sol#794)"
   },
   {
    "check": "incorrect-equality",
@@ -91,36 +112,43 @@
    "check": "unused-return",
    "impact": "Medium",
    "confidence": "Medium",
-   "location": "src/AntibodyHook.sol#L337",
-   "description": "AntibodyHook._observe(PoolId,SwapParams) (src/AntibodyHook.sol#337-359) ignores return value by (sqrtPriceX96,tickBefore,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#340)"
+   "location": "src/AntibodyFlowLens.sol#L51",
+   "description": "AntibodyFlowLens.read(PoolKey) (src/AntibodyFlowLens.sol#51-59) ignores return value by (f.toxicShareBps,f.recentVolume,None) = hook.flowQuality(f.id) (src/AntibodyFlowLens.sol#55)"
   },
   {
    "check": "unused-return",
    "impact": "Medium",
    "confidence": "Medium",
-   "location": "src/AntibodyHook.sol#L384",
-   "description": "AntibodyHook._afterSwap(address,PoolKey,SwapParams,BalanceDelta,bytes) (src/AntibodyHook.sol#384-431) ignores return value by (None,tickAfter,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#394)"
+   "location": "src/AntibodyHook.sol#L362",
+   "description": "AntibodyHook._observe(PoolId,SwapParams) (src/AntibodyHook.sol#362-384) ignores return value by (sqrtPriceX96,tickBefore,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#365)"
   },
   {
    "check": "unused-return",
    "impact": "Medium",
    "confidence": "Medium",
-   "location": "src/AntibodyHook.sol#L752",
-   "description": "AntibodyHook.quote(PoolId,address,bool,uint256) (src/AntibodyHook.sol#752-765) ignores return value by (sqrtPriceX96,None,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#757)"
+   "location": "src/AntibodyHook.sol#L409",
+   "description": "AntibodyHook._afterSwap(address,PoolKey,SwapParams,BalanceDelta,bytes) (src/AntibodyHook.sol#409-458) ignores return value by (None,tickAfter,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#419)"
   },
   {
    "check": "unused-return",
    "impact": "Medium",
    "confidence": "Medium",
-   "location": "src/AntibodyHook.sol#L775",
-   "description": "AntibodyHook.observe(uint32[],PoolId) (src/AntibodyHook.sol#775-785) ignores return value by observationsById[poolId].observe(uint32(block.timestamp),secondsAgos,tick,s.index,s.cardinality,MAX_ABS_TICK_DELTA) (src/AntibodyHook.sol#782-784)"
+   "location": "src/AntibodyHook.sol#L828",
+   "description": "AntibodyHook.quote(PoolId,address,bool,uint256) (src/AntibodyHook.sol#828-841) ignores return value by (sqrtPriceX96,None,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#833)"
   },
   {
    "check": "unused-return",
    "impact": "Medium",
    "confidence": "Medium",
-   "location": "src/AntibodyHook.sol#L775",
-   "description": "AntibodyHook.observe(uint32[],PoolId) (src/AntibodyHook.sol#775-785) ignores return value by (None,tick,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#781)"
+   "location": "src/AntibodyHook.sol#L851",
+   "description": "AntibodyHook.observe(uint32[],PoolId) (src/AntibodyHook.sol#851-861) ignores return value by (None,tick,None,None) = poolManager.getSlot0(poolId) (src/AntibodyHook.sol#857)"
+  },
+  {
+   "check": "unused-return",
+   "impact": "Medium",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L851",
+   "description": "AntibodyHook.observe(uint32[],PoolId) (src/AntibodyHook.sol#851-861) ignores return value by observationsById[poolId].observe(uint32(block.timestamp),secondsAgos,tick,s.index,s.cardinality,MAX_ABS_TICK_DELTA) (src/AntibodyHook.sol#858-860)"
   },
   {
    "check": "unused-return",
@@ -259,6 +287,20 @@
    "check": "calls-loop",
    "impact": "Low",
    "confidence": "Medium",
+   "location": "src/AntibodyFlowLens.sol#L51",
+   "description": "AntibodyFlowLens.read(PoolKey) (src/AntibodyFlowLens.sol#51-59) has external calls inside a loop: f.baseFee = hook.baseFeeOf(f.id) (src/AntibodyFlowLens.sol#53)\n\tCalls stack containing the loop:\n\t\tAntibodyFlowLens.rank(PoolKey[])"
+  },
+  {
+   "check": "calls-loop",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyFlowLens.sol#L51",
+   "description": "AntibodyFlowLens.read(PoolKey) (src/AntibodyFlowLens.sol#51-59) has external calls inside a loop: (f.toxicShareBps,f.recentVolume,None) = hook.flowQuality(f.id) (src/AntibodyFlowLens.sol#55)\n\tCalls stack containing the loop:\n\t\tAntibodyFlowLens.rank(PoolKey[])"
+  },
+  {
+   "check": "calls-loop",
+   "impact": "Low",
+   "confidence": "Medium",
    "location": "src/AntibodyVault.sol#L702",
    "description": "AntibodyVault._runActions(AntibodyVault.Action[]) (src/AntibodyVault.sol#702-718) has external calls inside a loop: poolManager.modifyLiquidity(key,ModifyLiquidityParams(a.tickLower,a.tickUpper,delta,bytes32(0)),) (src/AntibodyVault.sol#713)\n\tCalls stack containing the loop:\n\t\tAntibodyVault.unlockCallback(bytes)"
   },
@@ -301,8 +343,29 @@
    "check": "timestamp",
    "impact": "Low",
    "confidence": "Medium",
-   "location": "src/AntibodyHook.sol#L791",
-   "description": "AntibodyHook.increaseObservationCardinalityNext(uint16,PoolId) (src/AntibodyHook.sol#791-798) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- old != updated (src/AntibodyHook.sol#797)"
+   "location": "src/AntibodyHook.sol#L753",
+   "description": "AntibodyHook._recordFlow(PoolId,BalanceDelta) (src/AntibodyHook.sol#753-772) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- f.lastBlock != uint32(block.number) (src/AntibodyHook.sol#755)\n\t- total > type()(uint96).max (src/AntibodyHook.sol#767)"
+  },
+  {
+   "check": "timestamp",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L777",
+   "description": "AntibodyHook._decayed(uint256,uint256) (src/AntibodyHook.sol#777-782) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- halvings >= 96 (src/AntibodyHook.sol#779)"
+  },
+  {
+   "check": "timestamp",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L788",
+   "description": "AntibodyHook.flowQuality(PoolId) (src/AntibodyHook.sol#788-798) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- f.total == 0 (src/AntibodyHook.sol#794)"
+  },
+  {
+   "check": "timestamp",
+   "impact": "Low",
+   "confidence": "Medium",
+   "location": "src/AntibodyHook.sol#L867",
+   "description": "AntibodyHook.increaseObservationCardinalityNext(uint16,PoolId) (src/AntibodyHook.sol#867-874) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- old != updated (src/AntibodyHook.sol#873)"
   },
   {
    "check": "timestamp",
@@ -322,43 +385,43 @@
    "check": "assembly",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L865",
-   "description": "AntibodyHook._setTransientRatio(PoolId,uint256) (src/AntibodyHook.sol#865-870) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#867-869)"
+   "location": "src/AntibodyHook.sol#L941",
+   "description": "AntibodyHook._setTransientRatio(PoolId,uint256) (src/AntibodyHook.sol#941-946) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#943-945)"
   },
   {
    "check": "assembly",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L872",
-   "description": "AntibodyHook._getTransientRatio(PoolId) (src/AntibodyHook.sol#872-877) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#874-876)"
+   "location": "src/AntibodyHook.sol#L948",
+   "description": "AntibodyHook._getTransientRatio(PoolId) (src/AntibodyHook.sol#948-953) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#950-952)"
   },
   {
    "check": "assembly",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L893",
-   "description": "AntibodyHook._setTransientSignal(PoolId,uint8) (src/AntibodyHook.sol#893-898) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#895-897)"
+   "location": "src/AntibodyHook.sol#L969",
+   "description": "AntibodyHook._setTransientSignal(PoolId,uint8) (src/AntibodyHook.sol#969-974) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#971-973)"
   },
   {
    "check": "assembly",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L900",
-   "description": "AntibodyHook._getTransientSignal(PoolId) (src/AntibodyHook.sol#900-905) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#902-904)"
+   "location": "src/AntibodyHook.sol#L976",
+   "description": "AntibodyHook._getTransientSignal(PoolId) (src/AntibodyHook.sol#976-981) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#978-980)"
   },
   {
    "check": "assembly",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L907",
-   "description": "AntibodyHook._setTransientTick(PoolId,int24) (src/AntibodyHook.sol#907-912) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#909-911)"
+   "location": "src/AntibodyHook.sol#L983",
+   "description": "AntibodyHook._setTransientTick(PoolId,int24) (src/AntibodyHook.sol#983-988) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#985-987)"
   },
   {
    "check": "assembly",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L914",
-   "description": "AntibodyHook._getTransientTick(PoolId) (src/AntibodyHook.sol#914-919) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#916-918)"
+   "location": "src/AntibodyHook.sol#L990",
+   "description": "AntibodyHook._getTransientTick(PoolId) (src/AntibodyHook.sol#990-995) uses assembly\n\t- INLINE ASM (src/AntibodyHook.sol#992-994)"
   },
   {
    "check": "assembly",
@@ -378,22 +441,22 @@
    "check": "naming-convention",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L812",
-   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._minSamples (src/AntibodyHook.sol#812) is not in mixedCase"
+   "location": "src/AntibodyHook.sol#L888",
+   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._minSamples (src/AntibodyHook.sol#888) is not in mixedCase"
   },
   {
    "check": "naming-convention",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L812",
-   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._baseFee (src/AntibodyHook.sol#812) is not in mixedCase"
+   "location": "src/AntibodyHook.sol#L888",
+   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._baseFee (src/AntibodyHook.sol#888) is not in mixedCase"
   },
   {
    "check": "naming-convention",
    "impact": "Informational",
    "confidence": "High",
-   "location": "src/AntibodyHook.sol#L812",
-   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._k (src/AntibodyHook.sol#812) is not in mixedCase"
+   "location": "src/AntibodyHook.sol#L888",
+   "description": "Parameter AntibodyHook.setParameters(uint8,uint32,uint24)._k (src/AntibodyHook.sol#888) is not in mixedCase"
   },
   {
    "check": "too-many-digits",

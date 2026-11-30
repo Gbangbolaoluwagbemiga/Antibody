@@ -213,7 +213,7 @@ contract KeeperScript is CurationBase {
 
         vm.startBroadcast();
 
-        // 0. Tight follows the price. Flow follows the cleanest flow: it sits in the pool the lens
+        // 0. Tight follows the price. Flow follows the flow lens: it sits in the pool the lens
         //    ranks first, and moves when another pool's clean fee rate is half again better. Wide and
         //    Passive never move a range.
         if (tight) _recentre(vault, key, pool, halfWidth);
@@ -337,7 +337,7 @@ contract KeeperScript is CurationBase {
             (uint128 l,,) = poolManager.getPositionInfo(keys[r.pool].toId(), address(vault), r.tickLower, r.tickUpper, bytes32(0));
             if (l > held) (at, lower, upper, held) = (r.pool, r.tickLower, r.tickUpper, l);
         }
-        if (held <= 1) return uint8(best); // nothing placed yet: start in the cleanest pool
+        if (held <= 1) return uint8(best); // nothing placed yet: start in the pool the lens ranks first
         if (best == at || flows[best].cleanFeeRate * 2 <= flows[at].cleanFeeRate * 3) return at;
 
         AntibodyVault.Action[] memory out = new AntibodyVault.Action[](1);

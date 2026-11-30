@@ -156,7 +156,7 @@ test.describe("every page, read from chain", () => {
       expect(Math.abs(shown - flows[i].toxicShareBps / 100)).toBeLessThanOrEqual(5);
     }
     const best = flows.findIndex((f) => f.best);
-    if (best >= 0) await expect(rows.nth(best)).toContainText("cleanest");
+    if (best >= 0) await expect(rows.nth(best)).toContainText("lens pick");
     expect(errors).toEqual([]);
   });
 

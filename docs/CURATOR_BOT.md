@@ -151,7 +151,7 @@ forge script script/12_Keeper.s.sol --sig 'curate(address)' <vault> \
 
 ## 5. Where the edge is
 
-The demo bots are deliberately simple. Flow follows the cleanest flow: it sits in the pool
+The demo bots are deliberately simple. Flow follows the flow lens: it sits in the pool
 `AntibodyFlowLens` ranks first, and moves when another pool's clean fee rate is half again better
 (`_follow` in `12_Keeper.s.sol`). Tight follows the price: when spot reaches the outer quarter of its range, it removes the
 range and adds one centred on spot, in a single rebalance with no swap (`_recentre` in

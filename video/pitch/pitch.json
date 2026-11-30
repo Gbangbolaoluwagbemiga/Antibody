@@ -1,7 +1,7 @@
 {
   "voice": "Samantha",
   "rate": 188,
-  "maxSeconds": 62,
+  "maxSeconds": 67,
   "segments": [
     {
       "id": "p01-hook",
@@ -40,6 +40,19 @@
         0,
         12
       ]
+    },
+    {
+      "id": "p05b-flow",
+      "footage": [
+        "05b-flow"
+      ],
+      "crop": [
+        470,
+        40,
+        1240,
+        698
+      ],
+      "text": "The hook also scores each pool's flow, and the Flow curator goes where clean flow pays most."
     },
     {
       "id": "p06-deposit",

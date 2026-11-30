@@ -63,7 +63,8 @@ function FlowPanel() {
           Fee APR counts every fee alike, including fees paid by the flow LPs lose to. The hook sees every swap in these
           pools as it executes and records what share of the last hour's volume it flagged: sandwich legs, same-block
           reversals (arbitrage among them), bursts of outsized trades. The lens ranks pools by what their
-          <em> unflagged</em> volume paid, per unit of liquidity. The Flow curator follows it.
+          <em> unflagged</em> volume paid LPs, per unit of liquidity: a pool with some flagged flow can still win if
+          its clean flow pays more. The Flow curator follows the lens.
         </p>
         {flows === undefined && <p className="footnote">Reading the lens…</p>}
         {flows && (
@@ -82,7 +83,7 @@ function FlowPanel() {
                     <td className={`r mono ${f.toxicShareBps > 2_000 ? "neg" : ""}`}>{(f.toxicShareBps / 100).toFixed(1)}%</td>
                     <td className="r mono">{usd(f.recentVolume, 0)}</td>
                     <td className="r mono">{usd(f.cleanFees)}</td>
-                    <td>{f.best ? <span className="sig sig-none">cleanest</span> : <span className="footnote" style={{ margin: 0 }}>—</span>}</td>
+                    <td>{f.best ? <span className="sig sig-none">lens pick</span> : <span className="footnote" style={{ margin: 0 }}>—</span>}</td>
                   </tr>
                 ))}
               </tbody>

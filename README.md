@@ -92,7 +92,7 @@ docs, including what they already do and Antibody does not: [docs/PRIOR_ART.md](
 
 - **Live on Unichain Sepolia.** A hook, three fee-tier pools, a factory, a registry, a flow lens and
   three vaults with different curators: Tight re-centres as the price runs, Flow follows the
-  cleanest flow, and Passive is a control that is never rebalanced. A keeper running on Railway
+  flow lens, and Passive is a control that is never rebalanced. A keeper running on Railway
   (`contracts/script/demo/keeper.sh`) keeps them trading around the clock: ordinary flow, arbitrage,
   an aggressive trader the hook flags (staged, so the flow record has something to see), curation,
   and settling each period.
@@ -125,7 +125,7 @@ docs, including what they already do and Antibody does not: [docs/PRIOR_ART.md](
   suite found a deposit-then-exit round trip that could take up to 0.30% from the other holders;
   fixed and redeployed ([docs/SECURITY.md](docs/SECURITY.md)). The fuzz and invariant tests also pass at ten times their default depth.
 - **Costed and analysed.** Every operation's gas, checked against real receipts:
-  [docs/GAS.md](docs/GAS.md). Who can do what, Slither's 67 results each read against the code, and
+  [docs/GAS.md](docs/GAS.md). Who can do what, Slither's 76 results each read against the code, and
   what is not covered: [docs/SECURITY.md](docs/SECURITY.md). Not audited.
 
 What is new for UHI11, and what is not, is set out in [SUBMISSION.md](SUBMISSION.md).

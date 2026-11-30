@@ -91,7 +91,7 @@ and a deployed vault (52 tests). Plus opt-in suites:
   vault operation is measured too (deposit about 327k, exit in kind 262k, settling a period 474k), and
   checked against real receipts on Unichain Sepolia.
 - **Security** ([docs/SECURITY.md](docs/SECURITY.md)): what each role can and cannot do, with the bounds
-  the contracts enforce. Slither (all 100 detectors) reported 67 results; each was read against the
+  the contracts enforce. Slither (all 100 detectors) reported 76 results; each was read against the
   code, and none needed a change. The fuzz and invariant tests also pass at ten times their default
   depth. Not audited.
 - **Manipulation, priced** ([docs/SECURITY.md](docs/SECURITY.md)): dragging the price record 1% costs
@@ -106,7 +106,7 @@ and a deployed vault (52 tests). Plus opt-in suites:
   fee. (The first period's +86 to +162 bps for all three is the first-period limitation below.)
 - **Three curators, three strategies, live now**: Tight (±600 ticks in the 0.05% pool, re-centred
   whenever the price reaches the outer quarter of its range), Flow (±3,000 ticks in whichever pool the
-  lens ranks cleanest, moved when another is half again better), and Passive (±3,000 ticks in the
+  lens ranks first, moved when another is half again better), and Passive (±3,000 ticks in the
   0.05% pool), placed once and never touched again, because the keeper does not hold its key. The
   keeper settles every period, so the record grows through judging.
 

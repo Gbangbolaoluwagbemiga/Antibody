@@ -119,20 +119,21 @@ that no round trip anywhere inside the guard gains.
 ## Static analysis
 
 [Slither](https://github.com/crytic/slither) 0.11.4, all 100 detectors, over `src/` only
-(`contracts/slither.config.json`; run `slither .` in `contracts/`). 67 results, each read against the
+(`contracts/slither.config.json`; run `slither .` in `contracts/`). 76 results, each read against the
 code. None needed a change. The full list is `docs/slither-report.json`.
 
 | Severity | Finding | Count | Assessment |
 |---|---|---:|---|
+| High | `weak-prng` in `AntibodyHook._decayed` | 1 | False positive. `dt % FLOW_HALF_LIFE` is the fraction of a half-life elapsed, used to interpolate the flow record's decay. Nothing is random. |
 | High | `encode-packed-collision` in `AntibodyVaultFactory._deploy` | 1 | False positive. `createVault` rejects any code whose hash is not the verified vault's before it is packed, so the code is fixed and the constructor arguments are `abi.encode`d, which is unambiguous. |
-| Medium | `unused-return` | 24 | PoolManager's ERC-6909 `approve` and `transferFrom` return `true` or revert. `modifyLiquidity`'s returned deltas are settled through PoolManager's accounting in the same `unlock`, which the tests check to the wei. The rest are partial tuple reads such as `(sqrtPrice, tick,,) = getSlot0(...)`. |
-| Medium | `incorrect-equality` | 6 | Deliberate. Two compare block numbers (the sandwich detectors ask "same block?"), three are zero checks, and one is `maxMint`'s "no limit" sentinel. |
+| Medium | `unused-return` | 25 | PoolManager's ERC-6909 `approve` and `transferFrom` return `true` or revert. `modifyLiquidity`'s returned deltas are settled through PoolManager's accounting in the same `unlock`, which the tests check to the wei. The rest are partial tuple reads such as `(sqrtPrice, tick,,) = getSlot0(...)`. |
+| Medium | `incorrect-equality` | 7 | Deliberate. Two compare block numbers (the sandwich detectors ask "same block?"), four are zero checks, and one is `maxMint`'s "no limit" sentinel. |
 | Medium | `reentrancy-no-eth` | 3 | Every state-changing vault entry point is `nonReentrant`; `unlockCallback` accepts only the PoolManager; the only other external call is the registry, fixed at construction, which accepts reports only from enrolled vaults. |
-| Medium | `divide-before-multiply` in `crystallize` | 1 | Per-share accounting is scaled by 1e36, so dividing first loses less than one wei of the asset, rounded in depositors' favour. |
+| Medium | `divide-before-multiply` in `crystallize` and the lens | 2 | Per-share accounting is scaled by 1e36, so dividing first loses less than one wei of the asset, rounded in depositors' favour. | In `AntibodyFlowLens.read`, dividing the clean volume first loses less than one unit of volume in a view-only ranking.
 | Medium | `uninitialized-local` (`feeAssets`) | 1 | Intended: zero when there is no fee, and emitted as zero. |
-| Low | `calls-loop` | 3 | Calls to the PoolManager inside loops bounded by 4 pools and 8 ranges. |
+| Low | `calls-loop` | 5 | Calls to the PoolManager inside loops bounded by 4 pools and 8 ranges, and the lens reading the hook for each pool a caller lists (a view). |
 | Low | `reentrancy-benign`, `reentrancy-events` | 3 | Events emitted after calls to the PoolManager or a vault; no state is exposed. |
-| Low | `timestamp` | 3 | Period ends, score decay and oracle cardinality use block time. A validator's few seconds of latitude can move a period's end by those seconds, which changes nothing a party could exploit. |
+| Low | `timestamp` | 6 | Period ends, score decay, the flow record's decay and oracle cardinality use block time. A validator's few seconds of latitude can move a period's end by those seconds, which changes nothing a party could exploit. |
 | Info | `assembly`, `naming-convention`, `too-many-digits` | 16 | Style. |
 | Optimisation | `cache-array-length` | 6 | Gas only; queued for the next deployment so the live bytecode stays verified (`docs/GAS.md`). |
 

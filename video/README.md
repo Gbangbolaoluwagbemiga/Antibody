@@ -16,20 +16,21 @@ The final film is exported at 1.2× speed, voice included.
 | 2 | Landing page, scrolling slowly. | Here is the problem. When you hand your liquidity to an active manager on Uniswap, you have no honest way to know whether they helped. |
 | 3 | Landing page, scrolling on. | If ETH goes up, the vault goes up, and the manager is paid for a market they did not move. And if the vault prices itself at spot, a single swap can push that price, so someone can deposit cheap, withdraw dear, or inflate the manager's fee. |
 | 4 | Click Curated vaults. The vaults page opens. | Antibody fixes this. Every vault is measured against a passive benchmark: its own positions, frozen at the start of each period. The curator is paid only for beating it. |
-| 5 | Cursor moves along the three leaderboard rows, ending on Passive. | These are three live vaults on Unichain Sepolia, run by three different curators. One of them never touches its positions, so it is the control the others must beat. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin. |
-| 6 | Scroll to What protects a depositor. | Nothing is valued at spot. Shares, the benchmark and the fee all use a time-weighted price that the Antibody hook records every block. And the same hook makes a sandwich attack on these pools lose money. |
-| 7 | Scroll up, click the Tight vault. | Let's use it. This is the Tight vault: its value, its benchmark, the curator's edge so far, the share price and its capacity, all read live from the chain. |
-| 8 | Click Connect wallet and approve in MetaMask, then Get 50,000 tUSDC and confirm in MetaMask. | I connect a fresh MetaMask wallet, and mint some test USDC. |
-| 9 | Type 1000, approve, then deposit. Both confirm. | Now I deposit one thousand. My shares are priced at the record, never at spot, so nobody can move the price just before I join. |
-| 10 | Scroll to Where the money is, then The price guard. | Here is where the money sits: a concentrated range in the zero point zero five percent pool. And this is the price guard. If any pool moves more than one percent from the record, the vault refuses every deposit, exit and rebalance until the record catches up. |
-| 11 | Back to Your position. Exit tab, 25%, Exit to tUSDC. Confirms. | To leave, the app simulates both exits as me. I take a quarter out as USDC. The exit carries a floor half a percent below the simulation, so a front-run makes it revert instead of filling worse. |
-| 12 | 25%, Exit in kind. Confirms. | Or I can exit in kind: my slice of both tokens, with no swap at all, so there is nothing to sandwich. |
-| 13 | Move curator tab. Approve the migrator, then Move to the Wide vault. Both confirm. | Now say I trust the other curator more. The migrator moves my whole position to the Wide vault in one transaction, as Pool Manager claims. No tokens leave the Pool Manager, and no price moves. |
-| 14 | Back to All vaults, open the Wide vault. The balance shows the position. | And here it is, in the Wide vault, worth what it was when it left. |
-| 15 | Click Open a vault. The form is checked against the factory; click Check without sending. | And anyone can become a curator. This page opens a vault through the factory. It checks its vault code against the hash the factory accepts, and runs the call against the chain before you send anything. |
-| 16 | Click Verify. Scroll through the addresses. | Every contract is listed here, and a script in the repository checks each deployed one against its source. |
-| 17 | Verify page, scrolling to the limitations. | I also replayed a full day of real mainnet USDC and WETH swaps through these contracts. It found three bugs, and it changed how the hook prices large trades, so ordinary whales are no longer taxed. Then the standard ERC-4626 test suite caught one more. All of them are fixed in what you see live. |
-| 18 | Closing card. | Antibody pays curators for skill, not for the market. Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake the score. Thank you for watching. |
+| 5 | Cursor moves along the three leaderboard rows, ending on Passive. | These are three live vaults on Unichain Sepolia, run by three different curators. Tight re-centres as the price moves, Flow follows the flow lens, and Passive never touches its positions: it is the control the others must beat. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin. |
+| 6 | Scroll to Where the flow is clean; cursor moves along the three pool rows. | This is new. The hook records what share of each pool's last hour of volume it flagged: sandwiches, arbitrage, bursts of outsized trades. A lens ranks the pools by what their clean flow paid LPs, and the Flow curator follows it. Fee APR can't tell those fees apart. |
+| 7 | Scroll to What protects a depositor. | Nothing is valued at spot. Shares, the benchmark and the fee all use a time-weighted price that the Antibody hook records every block. And the same hook makes a sandwich attack on these pools lose money. |
+| 8 | Scroll up, click the Tight vault. | Let's use it. This is the Tight vault: its value, its benchmark, the curator's edge so far, the share price and its capacity, all read live from the chain. |
+| 9 | Click Connect wallet and approve in MetaMask, then Get 50,000 tUSDC and confirm in MetaMask. | I connect a fresh MetaMask wallet, and mint some test USDC. |
+| 10 | Type 1000, approve, then deposit. Both confirm. | Now I deposit one thousand. My shares are priced at the record, never at spot, so nobody can move the price just before I join. |
+| 11 | Scroll to Where the money is, then The price guard. | Here is where the money sits: a concentrated range in the zero point zero five percent pool. And this is the price guard. If any pool moves more than one percent from the record, the vault refuses every deposit, exit and rebalance until the record catches up. |
+| 12 | Back to Your position. Exit tab, 25%, Exit to tUSDC. Confirms. | To leave, the app simulates both exits as me. I take a quarter out as USDC. The exit carries a floor half a percent below the simulation, so a front-run makes it revert instead of filling worse. |
+| 13 | 25%, Exit in kind. Confirms. | Or I can exit in kind: my slice of both tokens, with no swap at all, so there is nothing to sandwich. |
+| 14 | Move curator tab. Approve the migrator, then Move to the Flow vault. Both confirm. | Now say I trust the other curator more. The migrator moves my whole position to the Flow vault in one transaction, as Pool Manager claims. No tokens leave the Pool Manager, and no price moves. |
+| 15 | Back to All vaults, open the Flow vault. The balance shows the position. | And here it is, in the Flow vault, worth what it was when it left. |
+| 16 | Click Open a vault. The form is checked against the factory; click Check without sending. | And anyone can become a curator. This page opens a vault through the factory. It checks its vault code against the hash the factory accepts, and runs the call against the chain before you send anything. |
+| 17 | Click Verify. Scroll through the addresses. | Every contract is listed here, and a script in the repository checks each deployed one against its source. |
+| 18 | Verify page, scrolling to the limitations. | I also replayed a full day of real mainnet USDC and WETH swaps through these contracts. It found three bugs, and it changed how the hook prices large trades, so ordinary whales are no longer taxed. Then the standard ERC-4626 test suite caught one more. All of them are fixed in what you see live. |
+| 19 | Closing card. | Antibody pays curators for skill, not for the market. Curated liquidity where the curator is paid only for beating doing nothing, and nobody can fake the score. Thank you for watching. |
 
 Closing card text (shown, not read separately):
 
@@ -52,9 +53,10 @@ node video/pitch/build.mjs --from path/to/your-pitch-take.m4a   # needs a demo r
 | 3 | Animation: record | Everything is valued at a price record our v4 hook writes each block. Push the price, and the vault won't trade. |
 | 4 | Animation: sandwich | The same hook still stops sandwiches: the closing trade pays up to five percent, so the attack loses money. |
 | 5 | Live footage: 05-leaderboard | Live on Unichain: three curators compete, and one never touches its book, as the control. |
-| 6 | Live footage: 09-deposit | Here's a real MetaMask deposit: one thousand test USDC, priced at the record, never at spot. |
-| 7 | Live footage: 13-move | Switching curators takes one transaction, and no swap. |
-| 8 | Animation: capacity | Each period's score sets how much a curator may manage. No votes, no admin key. |
-| 9 | Live footage: 15-open | Anyone can open a vault and compete, checked against the factory first. |
-| 10 | Animation: proof | Two hundred and twenty-eight tests, a real mainnet day replayed, live around the clock. |
-| 11 | Closing card | Antibody. Paid for skill, not for the market. |
+| 6 | Live footage: 05b-flow | The hook also scores each pool's flow, and the Flow curator goes where clean flow pays most. |
+| 7 | Live footage: 09-deposit | Here's a real MetaMask deposit: one thousand test USDC, priced at the record, never at spot. |
+| 8 | Live footage: 13-move | Switching curators takes one transaction, and no swap. |
+| 9 | Animation: capacity | Each period's score sets how much a curator may manage. No votes, no admin key. |
+| 10 | Live footage: 15-open | Anyone can open a vault and compete, checked against the factory first. |
+| 11 | Animation: proof | Two hundred and twenty-eight tests, a real mainnet day replayed, live around the clock. |
+| 12 | Closing card | Antibody. Paid for skill, not for the market. |
