@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { decodeEventLog, formatUnits, parseAbiItem, type Address, type Hex } from "viem";
-import { CURATION, POOL_MANAGER, listVaults, readVault, usd } from "../src/lib/curation";
+import { CURATION, POOL_MANAGER, listVaults, readFlows, readVault, usd } from "../src/lib/curation";
 import { TOKEN_ABI, VAULT_ABI } from "../src/lib/curationAbi";
 import { client } from "../src/lib/chain";
 import { TestWallet } from "./wallet";
@@ -141,6 +141,25 @@ test.describe("every page, read from chain", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the flow panel shows each pool's flow quality as the lens reads it", async ({ page }) => {
+    test.skip(!CURATION.lens, "this deployment has no flow lens");
+    const errors = watchErrors(page);
+    await page.goto("/#/vaults");
+    const rows = page.locator("[data-testid=flow-row]");
+    await expect(rows).toHaveCount(3, { timeout: 20_000 });
+    const flows = (await readFlows())!;
+    for (let i = 0; i < 3; i++) {
+      const text = await rows.nth(i).innerText();
+      expect(text).toContain(`${flows[i].label} pool`);
+      // The share moves only when a new block trades, so allow one step of drift between reads.
+      const shown = Number(text.match(/([\d.]+)%/)![1]);
+      expect(Math.abs(shown - flows[i].toxicShareBps / 100)).toBeLessThanOrEqual(5);
+    }
+    const best = flows.findIndex((f) => f.best);
+    if (best >= 0) await expect(rows.nth(best)).toContainText("cleanest");
+    expect(errors).toEqual([]);
+  });
+
   test("the vault leaderboard matches the registry, number for number", async ({ page }) => {
     const addrs = await listVaults();
     expect(addrs.length).toBeGreaterThanOrEqual(2);
@@ -249,7 +268,7 @@ test.describe.serial("a depositor's whole journey, signed and sent for real", ()
   test.beforeAll(async ({ browser }) => {
     const all = await Promise.all((await listVaults()).map(readVault));
     tight = all.find((v) => /Tight/.test(v.name))!.address;
-    wide = all.find((v) => /Wide/.test(v.name))!.address;
+    wide = all.find((v) => /Wide|Flow/.test(v.name))!.address;
     wallet = new TestWallet(KEY!);
     page = await browser.newPage();
     errors = watchErrors(page);

@@ -26,7 +26,12 @@
     {
       "id": "05-leaderboard",
       "scene": "Cursor moves along the three leaderboard rows, ending on Passive.",
-      "text": "These are three live vaults on Unichain Sepolia, run by three different curators. One of them never touches its positions, so it is the control the others must beat. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin."
+      "text": "These are three live vaults on Unichain Sepolia, run by three different curators. Tight re-centres as the price moves, Flow follows the cleanest flow, and Passive never touches its positions: it is the control the others must beat. A registry turns each period's result into a score, and the score sets how much capital each vault may take. No votes, and no admin."
+    },
+    {
+      "id": "05b-flow",
+      "scene": "Scroll to Where the flow is clean; cursor moves along the three pool rows.",
+      "text": "This is new. The hook records what share of each pool's last hour of volume it flagged: sandwiches, arbitrage, bursts of outsized trades. A lens ranks the pools by what their clean flow paid LPs, and the Flow curator moves to the cleanest. Fee APR can't tell those fees apart."
     },
     {
       "id": "06-protections",
@@ -65,13 +70,13 @@
     },
     {
       "id": "13-move",
-      "scene": "Move curator tab. Approve the migrator, then Move to the Wide vault. Both confirm.",
-      "text": "Now say I trust the other curator more. The migrator moves my whole position to the Wide vault in one transaction, as Pool Manager claims. No tokens leave the Pool Manager, and no price moves."
+      "scene": "Move curator tab. Approve the migrator, then Move to the Flow vault. Both confirm.",
+      "text": "Now say I trust the other curator more. The migrator moves my whole position to the Flow vault in one transaction, as Pool Manager claims. No tokens leave the Pool Manager, and no price moves."
     },
     {
       "id": "14-arrived",
-      "scene": "Back to All vaults, open the Wide vault. The balance shows the position.",
-      "text": "And here it is, in the Wide vault, worth what it was when it left."
+      "scene": "Back to All vaults, open the Flow vault. The balance shows the position.",
+      "text": "And here it is, in the Flow vault, worth what it was when it left."
     },
     {
       "id": "15-open",

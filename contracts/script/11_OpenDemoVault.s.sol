@@ -16,7 +16,8 @@ import {AntibodyVaultFactory} from "../src/AntibodyVaultFactory.sol";
 ///         registry has more than one record to rank.
 ///
 ///         strategy 0 — "Tight":   concentrated around spot in the 0.05% pool, re-centred by its curator.
-///         strategy 1 — "Wide":    a broad range in the 0.30% pool.
+///         strategy 1 — "Flow":    a broad range in whichever pool `AntibodyFlowLens` ranks cleanest,
+///                                 moved when another pool's clean fee rate is half again better.
 ///         strategy 2 — "Passive": a broad range in the 0.05% pool, placed once and never touched. Its
 ///                                 curator does nothing, so it should match its benchmark: the
 ///                                 control that shows what the score measures.
@@ -32,9 +33,9 @@ contract OpenDemoVaultScript is CurationBase {
     uint128 internal constant BASE_CAPACITY = 1_000_000e6;
 
     function run(uint8 strategy) external {
-        require(strategy < 3, "strategy is 0 (tight), 1 (wide) or 2 (passive)");
-        string[3] memory names = ["Antibody Tight tUSDC", "Antibody Wide tUSDC", "Antibody Passive tUSDC"];
-        string[3] memory symbols = ["abTIGHT", "abWIDE", "abPASSIVE"];
+        require(strategy < 3, "strategy is 0 (tight), 1 (flow) or 2 (passive)");
+        string[3] memory names = ["Antibody Tight tUSDC", "Antibody Flow tUSDC", "Antibody Passive tUSDC"];
+        string[3] memory symbols = ["abTIGHT", "abFLOW", "abPASSIVE"];
         _uniswap();
         address usdc = _read("usdc");
         AntibodyVaultFactory factory = AntibodyVaultFactory(_read("factory"));

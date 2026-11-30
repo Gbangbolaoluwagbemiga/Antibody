@@ -29,6 +29,7 @@ import {AntibodyBenchmark} from "../src/AntibodyBenchmark.sol";
 import {CuratorRegistry} from "../src/CuratorRegistry.sol";
 import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 import {IAntibodySignal} from "../src/interfaces/IAntibodySignal.sol";
+import {AntibodyFlowLens} from "../src/AntibodyFlowLens.sol";
 
 /// @notice A day of real Ethereum mainnet USDC/WETH flow, replayed through Antibody and four
 ///         curated vaults, reported in dollars.
@@ -49,11 +50,16 @@ import {IAntibodySignal} from "../src/interfaces/IAntibodySignal.sol";
 ///      Every swap is charged what Antibody would have charged, and the premium is reported, not
 ///      assumed away or assumed earned.
 ///
-///      Four vaults hold $1M each, half in each token:
+///      Six vaults hold $1M each, half in each token:
 ///        Passive 0.05%  ±10%  never rebalanced
 ///        Active  0.05%  ±2%   re-centred whenever spot leaves the middle half of its range
 ///        Passive 0.30%  ±10%  never rebalanced
 ///        Active  0.30%  ±2%   re-centred likewise
+///        APR-chasing    ±10%  each period, moves to the pool that paid the most fees per unit of
+///                             liquidity last period: what curators do today
+///        Flow quality   ±10%  each period, moves to the pool `AntibodyFlowLens` ranks first: the most
+///                             base-fee income from flow the hook did not flag
+///      The last two start in the 0.05% pool and differ only in how they choose.
 ///      Periods are four hours; each is settled, and the protocol's own numbers — value against the
 ///      passive benchmark of the vault's frozen positions — are what is reported.
 ///
@@ -83,6 +89,9 @@ contract AntibodyBacktestTest is BaseTest {
         uint256 feeShares;
         uint256 rebalances;
         uint256 refused; // wanted to re-centre, but the price guard said no
+        uint8 allocator; // 0: stays in its pool; 1: APR-chasing; 2: flow quality
+        uint256 periodsIn0; // periods spent in each pool, for the allocators
+        uint256 periodsIn1;
     }
 
     MockERC20 internal usdc;
@@ -93,7 +102,10 @@ contract AntibodyBacktestTest is BaseTest {
     ClaimsWrapper internal wrapper;
     PoolKey[2] internal pools;
     Flow[2] internal flows;
-    Strategy[4] internal strategies;
+    Strategy[6] internal strategies;
+    AntibodyFlowLens internal lens;
+    uint256[2] internal periodFees; // fees each pool paid since the allocators last chose, USD
+    uint256 internal constant N = 6;
 
     address internal curator = makeAddr("curator");
     address internal depositor = makeAddr("depositor");
@@ -111,8 +123,8 @@ contract AntibodyBacktestTest is BaseTest {
     uint256[5] internal premiumBySignal; // USD
     uint256[5] internal volumeBySignal; // USD
     // Per strategy: fee income in USD, and the part of it that was Antibody's premium.
-    uint256[4] internal earnedUsd;
-    uint256[4] internal premiumEarnedUsd;
+    uint256[6] internal earnedUsd;
+    uint256[6] internal premiumEarnedUsd;
 
     function setUp() public {
         if (!vm.envOr("BACKTEST", false)) vm.skip(true);
@@ -130,6 +142,7 @@ contract AntibodyBacktestTest is BaseTest {
         hook = AntibodyHook(hookAddress);
         benchmark = new AntibodyBenchmark(poolManager);
         swapper = new PoolSwapTest(poolManager);
+        lens = new AntibodyFlowLens(poolManager, hook);
         wrapper = new ClaimsWrapper(poolManager);
 
         string memory json = vm.readFile(string.concat(vm.projectRoot(), "/test/fixtures/backtest_flow.json"));
@@ -160,6 +173,10 @@ contract AntibodyBacktestTest is BaseTest {
         strategies[1] = _open("Active 0.05%", 0, 200, true);
         strategies[2] = _open("Passive 0.30%", 1, 1_020, false);
         strategies[3] = _open("Active 0.30%", 1, 180, true);
+        strategies[4] = _open("APR-chasing", 0, 1_000, false);
+        strategies[4].allocator = 1;
+        strategies[5] = _open("Flow quality", 0, 1_000, false);
+        strategies[5].allocator = 2;
     }
 
     function test_backtest_aDayOfMainnetFlow() public {
@@ -174,6 +191,7 @@ contract AntibodyBacktestTest is BaseTest {
             if (b % 25 == 0) _curate();
             if (vm.getBlockTimestamp() >= nextSettle) {
                 _settleAll();
+                _allocate();
                 nextSettle += EPOCH;
             }
         }
@@ -215,12 +233,12 @@ contract AntibodyBacktestTest is BaseTest {
         if (amount == 0) return;
 
         (IAntibodySignal.Signal signal, uint24 fee,,) = hook.quote(key.toId(), origin, zeroForOne, amount);
-        (uint256[8][4] memory gBefore, uint128[8][4] memory lBefore) = _growth(p, zeroForOne);
+        (uint256[8][6] memory gBefore, uint128[8][6] memory lBefore) = _growth(p, zeroForOne);
         vm.prank(address(this), origin);
         BalanceDelta d = swapper.swap(key, SwapParams(zeroForOne, -int256(amount), target), PoolSwapTest.TestSettings(false, false), "");
-        (uint256[8][4] memory gAfter,) = _growth(p, zeroForOne);
-        uint256[4] memory earnedNow = _earned(gBefore, gAfter, lBefore);
-        for (uint256 i = 0; i < 4; i++) {
+        (uint256[8][6] memory gAfter,) = _growth(p, zeroForOne);
+        uint256[6] memory earnedNow = _earned(gBefore, gAfter, lBefore);
+        for (uint256 i = 0; i < N; i++) {
             if (strategies[i].pool != p) continue;
             uint256 earned = earnedNow[i];
             uint256 earnedInUsdc = zeroForOne ? earned : _wethInUsdc(earned, target);
@@ -235,6 +253,7 @@ contract AntibodyBacktestTest is BaseTest {
         volume[p] += inUsdc;
         baseFees[p] += inUsdc * base / 1e6;
         premium[p] += inUsdc * (fee - base) / 1e6;
+        periodFees[p] += inUsdc * fee / 1e6;
         signals[uint8(signal)]++;
         premiumBySignal[uint8(signal)] += inUsdc * (fee - base) / 1e6;
         volumeBySignal[uint8(signal)] += inUsdc;
@@ -242,9 +261,9 @@ contract AntibodyBacktestTest is BaseTest {
 
     /// @dev Fee growth inside each of a strategy's ranges in pool `p`, and the liquidity there.
     ///      Fee growth wraps by design, so callers difference two readings before multiplying.
-    function _growth(uint256 p, bool zeroForOne) internal view returns (uint256[8][4] memory g, uint128[8][4] memory l) {
+    function _growth(uint256 p, bool zeroForOne) internal view returns (uint256[8][6] memory g, uint128[8][6] memory l) {
         PoolId id = pools[p].toId();
-        for (uint256 i = 0; i < 4; i++) {
+        for (uint256 i = 0; i < N; i++) {
             Strategy storage s = strategies[i];
             if (s.pool != p) continue;
             uint256 n = s.vault.rangeCount();
@@ -259,12 +278,12 @@ contract AntibodyBacktestTest is BaseTest {
 
     /// @dev What each strategy's positions earned between two readings, in the input token — the
     ///      same formula v4 pays out with. Ranges are not added or removed during a swap.
-    function _earned(uint256[8][4] memory g0, uint256[8][4] memory g1, uint128[8][4] memory l)
+    function _earned(uint256[8][6] memory g0, uint256[8][6] memory g1, uint128[8][6] memory l)
         internal
         pure
-        returns (uint256[4] memory e)
+        returns (uint256[6] memory e)
     {
-        for (uint256 i = 0; i < 4; i++) {
+        for (uint256 i = 0; i < N; i++) {
             for (uint256 r = 0; r < 8; r++) {
                 if (l[i][r] == 0) continue;
                 uint256 delta;
@@ -296,7 +315,7 @@ contract AntibodyBacktestTest is BaseTest {
     /// @dev Active strategies re-centre when spot leaves the middle half of their range. Liquidity
     ///      is moved without a swap: what the new range cannot use stays idle, as claims.
     function _curate() internal {
-        for (uint256 i = 0; i < 4; i++) {
+        for (uint256 i = 0; i < N; i++) {
             Strategy storage s = strategies[i];
             if (!s.active) continue;
             if (s.vault.rangeCount() == 0) continue;
@@ -337,7 +356,7 @@ contract AntibodyBacktestTest is BaseTest {
     }
 
     function _settleAll() internal {
-        for (uint256 i = 0; i < 4; i++) {
+        for (uint256 i = 0; i < N; i++) {
             Strategy storage s = strategies[i];
             if (vm.getBlockTimestamp() < uint256(s.vault.epochStart()) + EPOCH || !_calm(s.vault)) continue;
             int256 gap = int256(s.vault.totalAssets()) - int256(s.vault.benchmarkAssets());
@@ -360,6 +379,63 @@ contract AntibodyBacktestTest is BaseTest {
             }
             s.edge += gap;
             s.feeShares += s.vault.balanceOf(curator) - before;
+        }
+    }
+
+    /// @dev The allocators choose once a period, just after it settles: the benchmark has just been
+    ///      frozen where the vault stands, so the protocol's own edge measures whether moving beat
+    ///      staying. APR-chasing goes where fees per unit of liquidity were highest last period; flow
+    ///      quality goes where the lens ranks highest. A move removes the whole range and adds one
+    ///      centred on spot in the chosen pool, with no swap.
+    function _allocate() internal {
+        uint256[2] memory aprRate;
+        for (uint256 p = 0; p < 2; p++) {
+            uint128 l = poolManager.getLiquidity(pools[p].toId());
+            if (l > 0) aprRate[p] = periodFees[p] * 1e30 / l;
+        }
+        PoolKey[] memory keys = new PoolKey[](2);
+        keys[0] = pools[0];
+        keys[1] = pools[1];
+        (, uint256 cleanest) = lens.rank(keys);
+
+        for (uint256 i = 0; i < N; i++) {
+            Strategy storage s = strategies[i];
+            if (s.allocator == 0) continue;
+            uint8 want = s.allocator == 1 ? (aprRate[1] > aprRate[0] ? 1 : 0) : uint8(cleanest);
+            if (want != s.pool) {
+                if (!_calm(s.vault)) {
+                    s.refused++;
+                } else {
+                    (int24 lo, int24 hi, uint128 held) = _liveRange(s);
+                    if (held > 0) {
+                        AntibodyVault.Action[] memory out = new AntibodyVault.Action[](1);
+                        out[0] = AntibodyVault.Action(AntibodyVault.Op.Remove, s.pool, lo, hi, held, false, 0);
+                        vm.prank(curator);
+                        s.vault.rebalance(out);
+                    }
+                    s.pool = want;
+                    s.halfWidth = want == 0 ? int24(1_000) : int24(1_020);
+                    (, int24 tick,,) = poolManager.getSlot0(pools[want].toId());
+                    _add(s, tick);
+                    s.rebalances++;
+                }
+            }
+            if (s.pool == 0) s.periodsIn0++;
+            else s.periodsIn1++;
+        }
+        periodFees[0] = 0;
+        periodFees[1] = 0;
+    }
+
+    /// @dev The strategy's working range: the one in its pool holding the most liquidity (a range the
+    ///      benchmark held keeps one unit after it is emptied, until the period ends).
+    function _liveRange(Strategy storage s) internal view returns (int24 lo, int24 hi, uint128 held) {
+        PoolId id = pools[s.pool].toId();
+        for (uint256 r = 0; r < s.vault.rangeCount(); r++) {
+            AntibodyVault.Range memory range = s.vault.rangeAt(r);
+            if (range.pool != s.pool) continue;
+            (uint128 l,,) = poolManager.getPositionInfo(id, address(s.vault), range.tickLower, range.tickUpper, bytes32(0));
+            if (l > held) (lo, hi, held) = (range.tickLower, range.tickUpper, l);
         }
     }
 
@@ -397,7 +473,7 @@ contract AntibodyBacktestTest is BaseTest {
         }
 
         string memory out = "backtest";
-        for (uint256 i = 0; i < 4; i++) {
+        for (uint256 i = 0; i < N; i++) {
             Strategy storage s = strategies[i];
             uint256 nav = s.vault.totalAssets();
             uint256 hodl = s.start0 + _wethInUsdc(s.start1, endPrice);
@@ -413,6 +489,7 @@ contract AntibodyBacktestTest is BaseTest {
             _logSigned("   edge over benchmark (USD)     ", s.edge);
             console2.log("   curator fee (USD)             ", s.vault.convertToAssets(s.vault.balanceOf(curator)) / 1e6);
             console2.log("   re-centres / refused by guard ", s.rebalances, s.refused);
+            if (s.allocator != 0) console2.log("   periods in 0.05% / in 0.30%   ", s.periodsIn0, s.periodsIn1);
 
             string memory k = string.concat("v", vm.toString(i));
             vm.serializeString(k, "name", s.vault.name());
@@ -424,6 +501,8 @@ contract AntibodyBacktestTest is BaseTest {
             vm.serializeUint(k, "feeIncomeUsd6", earnedUsd[i]);
             vm.serializeUint(k, "antibodyPremiumEarnedUsd6", premiumEarnedUsd[i]);
             vm.serializeUint(k, "rebalances", s.rebalances);
+            vm.serializeUint(k, "periodsIn005", s.periodsIn0);
+            vm.serializeUint(k, "periodsIn030", s.periodsIn1);
             string memory row = vm.serializeUint(k, "refusedByGuard", s.refused);
             vm.serializeString(out, s.vault.symbol(), row);
         }
@@ -483,7 +562,7 @@ contract AntibodyBacktestTest is BaseTest {
         universe[1] = pools[1];
         s.vault = new AntibodyVault(
             AntibodyVault.Config(poolManager, hook, benchmark, CuratorRegistry(address(0)), true, curator, 600, 2_000, EPOCH),
-            universe, name, active ? (pool == 0 ? "A05" : "A30") : (pool == 0 ? "P05" : "P30")
+            universe, name, _symbol(name, pool, active)
         );
         (uint160 price,,,) = poolManager.getSlot0(pools[0].toId());
         s.start0 = 500_000e6;
@@ -522,6 +601,13 @@ contract AntibodyBacktestTest is BaseTest {
         add[0] = AntibodyVault.Action(AntibodyVault.Op.Add, s.pool, centre - s.halfWidth, centre + s.halfWidth, liquidity, false, 0);
         vm.prank(curator);
         s.vault.rebalance(add);
+    }
+
+    function _symbol(string memory name, uint8 pool, bool active) internal pure returns (string memory) {
+        bytes32 h = keccak256(bytes(name));
+        if (h == keccak256("APR-chasing")) return "APR";
+        if (h == keccak256("Flow quality")) return "FLOW";
+        return active ? (pool == 0 ? "A05" : "A30") : (pool == 0 ? "P05" : "P30");
     }
 
     function _wethInUsdc(uint256 wethAmount, uint160 sqrtPriceX96) internal pure returns (uint256) {

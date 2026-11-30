@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Reveal } from "../components/motion";
-import { CURATION, excessBps, listVaults, readVault, usd, type VaultView } from "../lib/curation";
+import { CURATION, excessBps, listVaults, readFlows, readVault, usd, type PoolFlowView, type VaultView } from "../lib/curation";
 import { unichainSepolia } from "../lib/chain";
 
 const EX = unichainSepolia.blockExplorers.default.url;
@@ -31,6 +31,73 @@ export function useVaults() {
     };
   }, []);
   return { vaults, error };
+}
+
+/** Each pool's flow quality through the lens, re-read every 15 seconds. */
+function useFlows() {
+  const [flows, setFlows] = useState<PoolFlowView[] | null | undefined>(undefined);
+  useEffect(() => {
+    let stop = false;
+    const load = () => readFlows().then((f) => !stop && setFlows(f)).catch(() => {});
+    load();
+    const id = setInterval(load, 15_000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, []);
+  return flows;
+}
+
+function FlowPanel() {
+  const flows = useFlows();
+  if (flows === null) return null; // a deployment without a lens
+  return (
+    <Reveal>
+      <section className="panel" data-testid="flow-panel">
+        <div className="panel-head">
+          <h2>Where the flow is clean</h2>
+          <span className="chip"><span className="dot" />AntibodyFlowLens · live</span>
+        </div>
+        <p className="sub">
+          Fee APR counts every fee alike, including fees paid by the flow LPs lose to. The hook sees every swap in these
+          pools as it executes and records what share of the last hour's volume it flagged: sandwich legs, same-block
+          reversals (arbitrage among them), bursts of outsized trades. The lens ranks pools by what their
+          <em> unflagged</em> volume paid, per unit of liquidity. The Flow curator follows it.
+        </p>
+        {flows === undefined && <p className="footnote">Reading the lens…</p>}
+        {flows && (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Pool</th><th className="r">Flagged share</th><th className="r">Recent volume</th>
+                  <th className="r">Fees from clean flow</th><th>Lens</th>
+                </tr>
+              </thead>
+              <tbody>
+                {flows.map((f) => (
+                  <tr key={f.spacing} data-testid="flow-row">
+                    <td className="num-primary">{f.label} pool</td>
+                    <td className={`r mono ${f.toxicShareBps > 2_000 ? "neg" : ""}`}>{(f.toxicShareBps / 100).toFixed(1)}%</td>
+                    <td className="r mono">{usd(f.recentVolume, 0)}</td>
+                    <td className="r mono">{usd(f.cleanFees)}</td>
+                    <td>{f.best ? <span className="sig sig-none">cleanest</span> : <span className="footnote" style={{ margin: 0 }}>—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="footnote">
+          Volume in tUSDC, weighted by age with a one-hour half-life, as of the end of the last block that traded: a trade
+          cannot change the score anyone reads in its own block. Washing a pool clean is paid for: halving its flagged share
+          takes as much clean volume as its whole recent hour, at the pool's fee, and one address repeating outsized trades
+          is flagged itself.
+        </p>
+      </section>
+    </Reveal>
+  );
 }
 
 export function Vaults() {
@@ -111,6 +178,8 @@ export function Vaults() {
           </p>
         </section>
       </Reveal>
+
+      <FlowPanel />
 
       <Reveal>
         <section className="panel">

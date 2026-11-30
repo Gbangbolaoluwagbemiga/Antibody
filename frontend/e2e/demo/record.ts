@@ -75,7 +75,7 @@ test("record the walkthrough", async ({ browser }) => {
 
   const vaults = await Promise.all((await listVaults()).map(readVault));
   const tight = vaults.find((v) => /Tight/.test(v.name))!;
-  const wide = vaults.find((v) => /Wide/.test(v.name))!;
+  const wide = vaults.find((v) => /Wide|Flow/.test(v.name))!;
 
   const popups: Array<{ dir: string; frames: Array<{ file: string; t: number }>; open: number; close: number }> = [];
   let page: Page;
@@ -161,6 +161,15 @@ test("record the walkthrough", async ({ browser }) => {
     await human.hover(page.locator("tbody tr").nth(0).locator("td").nth(6), 1_000);
     await sleep(1_200);
     await human.hover(page.locator("tbody tr").nth(0).locator("td").nth(7), 800);
+  });
+
+  await scene("05b-flow", async () => {
+    await human.scrollTo(page.locator("[data-testid=flow-panel]"), "start");
+    for (let i = 0; i < 3; i++) {
+      await human.hover(page.locator("[data-testid=flow-row]").nth(i), 700);
+      await sleep(900);
+    }
+    await human.hover(page.locator("[data-testid=flow-row] .sig-none"), 800);
   });
 
   await scene("06-protections", async () => {

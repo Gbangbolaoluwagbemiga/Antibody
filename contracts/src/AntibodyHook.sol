@@ -105,6 +105,10 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     ///      manufacture, and it prevents claiming a pair's donor slot in a single transaction.
     uint32 public constant MIN_DONOR_AGE = 5_000;
 
+    /// @notice Half-life of a pool's flow-quality record. Volume an hour old counts half as much as
+    ///         volume now, so the record follows recent flow, not the pool's lifetime.
+    uint32 public constant FLOW_HALF_LIFE = 1 hours;
+
     /// @notice The furthest one price observation may move the truncated record, in ticks.
     /// @dev 200 ticks is about 2%. A price pushed and held moves the truncated average toward it at
     ///      no more than this per observation, so faking an average costs the attacker the price
@@ -199,6 +203,27 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
     }
 
     mapping(PoolId => PoolQuality) public poolQuality;
+
+    /// @notice One slot per pool: how much of its recent volume this hook flagged.
+    /// @dev Volume is measured in token1, from what each swap actually moved, so pools of one pair are
+    ///      comparable whatever their depth or fee tier. "Toxic" is volume any detector flagged: a
+    ///      sandwich's legs, a same-block reversal (which includes arbitrage crossing the pool, the
+    ///      flow LPs lose to), an anomalous size from a trader in a burst, or a trader carrying a
+    ///      confirmed exit. Both totals decay with `FLOW_HALF_LIFE`, together, so their ratio only
+    ///      moves when new flow arrives.
+    struct FlowQuality {
+        uint96 toxic;
+        uint96 total;
+        uint32 updated; // timestamp the totals were last decayed to
+        uint32 lastBlock; // block of the last swap folded in
+    }
+
+    mapping(PoolId => FlowQuality) private _flow;
+
+    /// @dev The record as it stood when the last block that traded ended. Readers are given this,
+    ///      never the live record: a trade cannot change the score anyone reads in its own block,
+    ///      for the same reason the price record is written before a block's first swap.
+    mapping(PoolId => FlowQuality) private _flowPublished;
 
     mapping(PoolId => Baseline) public baselines;
     mapping(PoolId => PoolLastSwap) public poolLastSwap;
@@ -381,7 +406,7 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
 
     /// @dev The load-bearing callback. Three storage writes, every one of them consumed by the
     ///      next swap's detection path.
-    function _afterSwap(address, PoolKey calldata key, SwapParams calldata params, BalanceDelta, bytes calldata)
+    function _afterSwap(address, PoolKey calldata key, SwapParams calldata params, BalanceDelta delta, bytes calldata)
         internal
         override
         returns (bytes4, int128)
@@ -417,6 +442,8 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
         _advanceRun(poolId, params.zeroForOne, trader);
 
         _recordConfirmedExit(poolId, trader);
+
+        _recordFlow(poolId, delta);
 
         emit BaselineUpdated(
             poolId,
@@ -721,6 +748,55 @@ contract AntibodyHook is BaseHook, Ownable, IAntibodySignal {
 
     /// @notice The fee an unremarkable swap pays in this pool. Every penalty is charged on top of it,
     ///         and base plus penalty never exceeds `MAX_TOTAL_FEE`.
+    /// @dev Fold this swap into the pool's flow-quality record. The first swap of a new block first
+    ///      publishes the record as the previous block left it.
+    function _recordFlow(PoolId poolId, BalanceDelta delta) private {
+        FlowQuality memory f = _flow[poolId];
+        if (f.lastBlock != uint32(block.number)) _flowPublished[poolId] = f;
+
+        uint32 nowTs = uint32(block.timestamp);
+        uint256 toxic = _decayed(f.toxic, nowTs - f.updated);
+        uint256 total = _decayed(f.total, nowTs - f.updated);
+
+        int128 moved = delta.amount1();
+        uint256 volume = uint256(uint128(moved < 0 ? -moved : moved));
+        total += volume;
+        if (_getTransientSignal(poolId) != uint8(IAntibodySignal.Signal.None)) toxic += volume;
+
+        // A pool that would overflow 96 bits has both totals halved: the ratio is what matters.
+        while (total > type(uint96).max) {
+            total >>= 1;
+            toxic >>= 1;
+        }
+        _flow[poolId] = FlowQuality(uint96(toxic), uint96(total), nowTs, uint32(block.number));
+    }
+
+    /// @dev `x` after `dt` seconds of decay at `FLOW_HALF_LIFE`: whole half-lives by shifting, the
+    ///      remainder by straight-line interpolation (2^-f ≈ 1 - f/2 for 0 ≤ f < 1, never more than
+    ///      6% high). Both totals decay by the same factor, so the toxic share is exact either way.
+    function _decayed(uint256 x, uint256 dt) private pure returns (uint256) {
+        uint256 halvings = dt / FLOW_HALF_LIFE;
+        if (halvings >= 96) return 0;
+        x >>= halvings;
+        return x - (x * (dt % FLOW_HALF_LIFE)) / (2 * uint256(FLOW_HALF_LIFE));
+    }
+
+    /// @notice How clean a pool's recent flow has been, as of the end of the last block that traded.
+    /// @return toxicShareBps Share of recent volume this hook flagged, in basis points.
+    /// @return recentVolume Recent volume in token1, decayed to now (about an hour's worth, weighted).
+    /// @return asOfBlock The block whose end the record describes; the current block is never included.
+    function flowQuality(PoolId poolId)
+        external
+        view
+        returns (uint256 toxicShareBps, uint256 recentVolume, uint256 asOfBlock)
+    {
+        FlowQuality memory f = _flowPublished[poolId];
+        if (f.total == 0) return (0, 0, f.lastBlock);
+        toxicShareBps = (uint256(f.toxic) * 10_000) / f.total;
+        recentVolume = _decayed(f.total, block.timestamp - f.updated);
+        asOfBlock = f.lastBlock;
+    }
+
     function baseFeeOf(PoolId poolId) public view returns (uint24) {
         uint24 tier = _tierFee[poolId];
         return tier == 0 ? baseFee : tier;

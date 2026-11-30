@@ -15,6 +15,7 @@ import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmo
 import {CurationBase} from "./curation/CurationBase.sol";
 import {AntibodyVault} from "../src/AntibodyVault.sol";
 import {AntibodyHook} from "../src/AntibodyHook.sol";
+import {AntibodyFlowLens} from "../src/AntibodyFlowLens.sol";
 
 /// @notice The market a curated vault needs in order to be worth demonstrating. Three roles, each
 ///         run from its own account by `script/demo/keeper.sh`:
@@ -175,6 +176,7 @@ contract KeeperScript is CurationBase {
         bytes32 sym = keccak256(bytes(vault.symbol()));
         bool tight = sym == keccak256("abTIGHT");
         bool passive = sym == keccak256("abPASSIVE");
+        bool flow = sym == keccak256("abFLOW");
         // Tight: ±600 ticks in the 0.05% pool. Wide: ±3,000 in the 0.30%. Passive: ±3,000 in the 0.05%,
         // placed once (its key is never given to the keeper, so nobody touches it afterwards).
         uint8 pool = tight || passive ? 0 : 1;
@@ -183,8 +185,14 @@ contract KeeperScript is CurationBase {
 
         vm.startBroadcast();
 
-        // 0. Tight is the active strategy: it follows the price. Wide and Passive never move a range.
+        // 0. Tight follows the price. Flow follows the cleanest flow: it sits in the pool the lens
+        //    ranks first, and moves when another pool's clean fee rate is half again better. Wide and
+        //    Passive never move a range.
         if (tight) _recentre(vault, key, pool, halfWidth);
+        if (flow) {
+            pool = _follow(vault);
+            key = _key(pool);
+        }
 
         // 1. Swap a chunk of idle tUSDC into tWETH while more than half the vault sits idle.
         uint256 nav = vault.totalAssets();
@@ -284,6 +292,32 @@ contract KeeperScript is CurationBase {
             (uint128 l,,) = poolManager.getPositionInfo(key.toId(), address(vault), r.tickLower, r.tickUpper, bytes32(0));
             if (l > held) (lower, upper, held) = (r.tickLower, r.tickUpper, l);
         }
+    }
+
+    /// @dev Flow's choice of pool, acted on: where its liquidity is now, or the pool the lens ranks
+    ///      first if that pays half again as much from unflagged flow. Moving removes the range; the
+    ///      usual top-up then adds one centred on spot in the new pool. No swap.
+    function _follow(AntibodyVault vault) private returns (uint8) {
+        AntibodyFlowLens lens = AntibodyFlowLens(_read("lens"));
+        PoolKey[] memory keys = new PoolKey[](vault.poolCount());
+        for (uint256 i = 0; i < keys.length; i++) keys[i] = vault.poolAt(i);
+        (AntibodyFlowLens.PoolFlow[] memory flows, uint256 best) = lens.rank(keys);
+
+        (uint8 at, int24 lower, int24 upper, uint128 held) = (0, 0, 0, 0);
+        for (uint256 i = 0; i < vault.rangeCount(); i++) {
+            AntibodyVault.Range memory r = vault.rangeAt(i);
+            (uint128 l,,) = poolManager.getPositionInfo(keys[r.pool].toId(), address(vault), r.tickLower, r.tickUpper, bytes32(0));
+            if (l > held) (at, lower, upper, held) = (r.pool, r.tickLower, r.tickUpper, l);
+        }
+        if (held <= 1) return uint8(best); // nothing placed yet: start in the cleanest pool
+        if (best == at || flows[best].cleanFeeRate * 2 <= flows[at].cleanFeeRate * 3) return at;
+
+        AntibodyVault.Action[] memory out = new AntibodyVault.Action[](1);
+        out[0] = AntibodyVault.Action(AntibodyVault.Op.Remove, at, lower, upper, held, false, 0);
+        vault.rebalance(out);
+        console.log("curate: moved to the cleaner pool, toxic bps from / to");
+        console.log(flows[at].toxicShareBps, flows[best].toxicShareBps);
+        return uint8(best);
     }
 
     /// @dev Move the working range to one centred on spot once the price reaches its outer quarter

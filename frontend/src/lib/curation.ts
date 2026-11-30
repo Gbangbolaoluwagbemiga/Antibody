@@ -1,7 +1,7 @@
 import { encodeAbiParameters, keccak256, type Address, type Hex } from "viem";
 import { client } from "./chain";
 import deployment from "../data/curation.json" with { type: "json" };
-import { REGISTRY_ABI, VAULT_ABI } from "./curationAbi";
+import { LENS_ABI, REGISTRY_ABI, VAULT_ABI } from "./curationAbi";
 
 /**
  * The UHI11 curation layer, read live from Unichain Sepolia.
@@ -20,6 +20,7 @@ export const CURATION = deployment as {
   registry: Address;
   benchmark: Address;
   migrator: Address;
+  lens?: Address;
   deployer: Address;
   chainId: number;
   openedAt: number;
@@ -182,3 +183,53 @@ export const usd = (v: bigint, digits = 2) =>
 /** Excess over the benchmark this period, in basis points of the benchmark. */
 export const excessBps = (v: VaultView) =>
   v.benchmark === 0n ? 0 : Number(((v.nav - v.benchmark) * 100_000n) / v.benchmark) / 10;
+
+/** DYNAMIC_FEE_FLAG: every Antibody pool's fee is set by the hook, swap by swap. */
+const DYNAMIC_FEE = 0x800000;
+
+export type PoolFlowView = {
+  label: string;
+  spacing: number;
+  baseFee: number; // pips
+  toxicShareBps: number;
+  recentVolume: bigint; // tUSDC, decayed to now
+  cleanFees: bigint; // base-fee income from unflagged recent volume, tUSDC
+  cleanFeeRate: bigint; // per unit of liquidity, ×1e18 — what the lens ranks by
+  best: boolean;
+};
+
+/**
+ * Each pool's flow quality, ranked by AntibodyFlowLens: how much of its recent volume the hook flagged
+ * (sandwich legs, same-block reversals including arbitrage, bursts of outsized trades), and what its
+ * unflagged volume paid LPs. Null on a deployment without a lens.
+ */
+export async function readFlows(): Promise<PoolFlowView[] | null> {
+  if (!CURATION.lens) return null;
+  const keys = TIERS.map((t) => ({
+    currency0: CURATION.token0,
+    currency1: CURATION.token1,
+    fee: DYNAMIC_FEE,
+    tickSpacing: t.spacing,
+    hooks: CURATION.hook,
+  }));
+  const [flows, best] = (await client.readContract({
+    address: CURATION.lens,
+    abi: LENS_ABI,
+    functionName: "rank",
+    args: [keys],
+  })) as readonly [readonly { baseFee: number; recentVolume: bigint; toxicShareBps: bigint; cleanFeeRate: bigint }[], bigint];
+  return flows.map((f, i) => {
+    const toxic = Number(f.toxicShareBps);
+    const clean = (f.recentVolume * BigInt(10_000 - toxic)) / 10_000n;
+    return {
+      label: TIERS[i].label,
+      spacing: TIERS[i].spacing,
+      baseFee: Number(f.baseFee),
+      toxicShareBps: toxic,
+      recentVolume: f.recentVolume,
+      cleanFees: (clean * BigInt(f.baseFee)) / 1_000_000n,
+      cleanFeeRate: f.cleanFeeRate,
+      best: f.cleanFeeRate > 0n && Number(best) === i,
+    };
+  });
+}

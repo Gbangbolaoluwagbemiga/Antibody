@@ -19,6 +19,7 @@ import {AntibodyHook} from "../src/AntibodyHook.sol";
 import {AntibodyVault} from "../src/AntibodyVault.sol";
 import {AntibodyVaultFactory} from "../src/AntibodyVaultFactory.sol";
 import {StrategyMigrator} from "../src/StrategyMigrator.sol";
+import {AntibodyFlowLens} from "../src/AntibodyFlowLens.sol";
 import {AntibodyFlags} from "../src/libraries/AntibodyFlags.sol";
 
 /// @notice Stand up the whole curation layer on a live chain, in one broadcast:
@@ -76,10 +77,11 @@ contract DeployCurationScript is CurationBase {
         }
         _growRecord(hook, _keyOf(t0, t1, hook, 0).toId());
         (AntibodyVaultFactory factory, StrategyMigrator migrator) = _deployFactory(hook);
+        AntibodyFlowLens lens = new AntibodyFlowLens(poolManager, hook);
 
         vm.stopBroadcast();
 
-        _record(t0, t1, address(weth), address(usdc), hook, factory, migrator, deployer, block.timestamp);
+        _record(t0, t1, address(weth), address(usdc), hook, factory, migrator, lens, deployer, block.timestamp);
 
         console.log("Curation layer deployed; recorded in", _deploymentPath());
         console.log("  hook     ", address(hook));
@@ -102,10 +104,47 @@ contract DeployCurationScript is CurationBase {
         vm.startBroadcast();
         _growRecord(hook, _keyOf(t0, t1, hook, 0).toId());
         (AntibodyVaultFactory factory, StrategyMigrator migrator) = _deployFactory(hook);
+        AntibodyFlowLens lens = new AntibodyFlowLens(poolManager, hook);
         vm.stopBroadcast();
 
-        _record(t0, t1, _read("weth"), _read("usdc"), hook, factory, migrator, _read("deployer"), openedAt);
+        _record(t0, t1, _read("weth"), _read("usdc"), hook, factory, migrator, lens, _read("deployer"), openedAt);
         console.log("Finished; factory", address(factory), "migrator", address(migrator));
+    }
+
+    /// @notice A new hook on the same demo tokens: the hook, its three pools, the factory, migrator
+    ///         and flow lens. Everyone's token balances, the keeper's included, carry over.
+    function rehook() external {
+        _uniswap();
+        address deployer = msg.sender;
+        address t0 = _read("token0");
+        address t1 = _read("token1");
+        address weth = _read("weth");
+        address usdc = _read("usdc");
+        bool wethIsToken0 = t0 == weth;
+        uint160 startPrice = TickMath.getSqrtPriceAtTick(wethIsToken0 ? START_TICK : -START_TICK);
+
+        vm.startBroadcast();
+        MockERC20(weth).mint(deployer, 3 * WETH_PER_POOL + 1e18);
+        MockERC20(usdc).mint(deployer, 3 * USDC_PER_POOL + 1e6);
+        AntibodyHook hook = _deployHook(deployer);
+        _approvePositionManager(t0);
+        _approvePositionManager(t1);
+        for (uint256 i = 0; i < 3; i++) {
+            PoolKey memory key = _keyOf(t0, t1, hook, i);
+            poolManager.initialize(key, startPrice);
+            _mintFullRange(key, startPrice, wethIsToken0, deployer);
+        }
+        _growRecord(hook, _keyOf(t0, t1, hook, 0).toId());
+        (AntibodyVaultFactory factory, StrategyMigrator migrator) = _deployFactory(hook);
+        AntibodyFlowLens lens = new AntibodyFlowLens(poolManager, hook);
+        vm.stopBroadcast();
+
+        _record(t0, t1, weth, usdc, hook, factory, migrator, lens, deployer, block.timestamp);
+        console.log("Re-hooked; recorded in", _deploymentPath());
+        console.log("  hook     ", address(hook));
+        console.log("  factory  ", address(factory));
+        console.log("  lens     ", address(lens));
+        console.log("Open vaults no earlier than 10 minutes from now (11_OpenDemoVaults).");
     }
 
     /// @dev Each new slot costs a cold SSTORE, ~32k gas. Unichain caps a transaction near 16.7M gas,
@@ -131,6 +170,7 @@ contract DeployCurationScript is CurationBase {
         AntibodyHook hook,
         AntibodyVaultFactory factory,
         StrategyMigrator migrator,
+        AntibodyFlowLens lens,
         address deployer,
         uint256 openedAt
     ) private {
@@ -144,6 +184,7 @@ contract DeployCurationScript is CurationBase {
         vm.serializeAddress(j, "registry", address(factory.registry()));
         vm.serializeAddress(j, "benchmark", address(factory.benchmark()));
         vm.serializeAddress(j, "migrator", address(migrator));
+        vm.serializeAddress(j, "lens", address(lens));
         vm.serializeAddress(j, "deployer", deployer);
         vm.serializeUint(j, "chainId", block.chainid);
         vm.writeJson(vm.serializeUint(j, "openedAt", openedAt), _deploymentPath());
