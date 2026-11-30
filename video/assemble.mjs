@@ -7,7 +7,7 @@
  * each scene for at least its clip's length, so no two clips overlap and each line plays over its
  * own scene.
  *
- * Writes video/out/antibody-demo-1.0x.mp4 and video/out/antibody-demo.mp4 (the 1.2× export).
+ * Writes video/out/antibody-demo-1.0x.mp4 and video/out/antibody-demo.mp4 (the 1.1× export).
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ const build = join(here, "build");
 const outDir = join(here, "out");
 mkdirSync(outDir, { recursive: true });
 
-const SPEED = Number(process.env.SPEED ?? 1.2);
+const SPEED = Number(process.env.SPEED ?? 1.1);
 const frames = JSON.parse(readFileSync(join(build, "frames.json"), "utf8"));
 const marks = JSON.parse(readFileSync(join(build, "marks.json"), "utf8"));
 const durations = JSON.parse(readFileSync(join(build, "durations.json"), "utf8"));

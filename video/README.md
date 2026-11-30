@@ -8,7 +8,7 @@ Record in a quiet room, phone or laptop mic about a hand's width away. Any forma
 DEMO_FUNDER_KEY=0x… video/make.sh path/to/your-take.m4a
 ```
 
-The final film is exported at 1.2× speed, voice included.
+The final film is exported at 1.1× speed, voice included.
 
 | # | On screen | Say |
 |---|---|---|
