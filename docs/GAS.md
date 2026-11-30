@@ -23,8 +23,9 @@ The test is `contracts/test/AntibodyGas.t.sol`; it writes `contracts/deployments
 | Antibody, a trader's first swap ever | 220,973 | +94,227 (+74%) |
 | Antibody, a swap it flags (size anomaly, repeat trader) | 246,103 | +119,357 |
 
-**On chain**, 60 of the keeper's ordinary swaps through the hook used 162,146 to 167,907 gas
-(median 166,842), the same as the Foundry figure for an ordinary swap.
+**On chain**, 41 of the keeper's swaps through the current hook (30 Nov) used 174,840 to 202,829 gas,
+median 176,588, close to the Foundry figure for a first swap in its block. The top of the range
+includes the aggressive trader's flagged swaps.
 
 What the overhead pays for, per swap:
 
