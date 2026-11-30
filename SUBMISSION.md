@@ -8,6 +8,51 @@ sandwiching by that same hook.
 This continues the UHI10 project in the same repository. **Only work after commit `acaf5a5`
 (18 Sep 2026) is UHI11.** This page lists exactly what that is.
 
+## Response to UHI10 feedback
+
+Antibody scored 4.125 at UHI10. Here is what each piece of feedback became.
+
+**The judge's technical criticism: `sizeRatio`.** It divided the swap amount by liquidity in
+whichever token the amount was in, and folded both directions into one average. On WETH/USDC, one
+WETH and the 3,000 USDC it is worth scored billions of times apart. Fixed first, on 10 Nov
+(commit `ded5d44`), with the judge's second suggestion: the amount is restated in units of liquidity
+at the pre-swap price, so it becomes the share of the active range's reserves the trade takes, in
+either token. Exact-output swaps follow the same rule.
+`test/AntibodySizeRatio.t.sol` (new) checks it in both directions and for exact output, on a
+WETH/USDC-shaped pool, where the old code failed.
+
+**Impact (3.5, the weakest score).** UHI10 reported detection rates. UHI11 reports money and live
+results:
+- One day of real mainnet USDC/WETH flow (8,262 swaps) replayed through Antibody pools and four $1M
+  vaults, in dollars, losses included ([research/backtest](research/backtest/README.md)).
+- The product moves from "pools under sandwich attack" to any LP who hands capital to a manager.
+- The registry is ranking live curators on chain now: the one active strategy trailed doing nothing
+  and had its capacity cut.
+
+**Unique Execution (4.0).** The rubric names flash accounting. Each vault rebalance is a list of
+removes, adds and swaps netted in a single `unlock`. Idle capital and migrations are held as
+PoolManager (ERC-6909) claims, so moving between curators needs no token transfer and no swap.
+The hook gained a truncated price record, written in `beforeSwap`. We still take no
+`BeforeSwapDelta`: the hook never holds custody, by design.
+
+**Regina's resubmission rules.** All work continues in the same repository, and only work after
+`acaf5a5` (18 Sep 2026, the last commit UHI10 judged) is new. To see all of it in one diff:
+[compare acaf5a5...main](https://github.com/Gbangbolaoluwagbemiga/Antibody/compare/acaf5a5...main).
+Measured on 30 Nov 2026:
+
+| | At UHI10 (`acaf5a5`) | Now |
+|---|---:|---:|
+| Contracts in `src/` | 3 files, 935 lines | 10 files, 2,542 lines |
+| Contract lines added since | | +1,633 (−26) |
+| Test files | 10 | 26 |
+| Test lines added since | | +4,597 (−112) |
+| Frontend and browser e2e lines added since | | +2,684 |
+| Commits since | | 43, dated 10–30 Nov |
+
+Six of the ten contracts are new: `AntibodyVault`, `CuratorRegistry`, `AntibodyBenchmark`,
+`AntibodyVaultFactory`, `StrategyMigrator` and `PositionValue`. The hook itself changed by
++228/−26.
+
 ## What is new
 
 | Contract | Lines | What it does |
