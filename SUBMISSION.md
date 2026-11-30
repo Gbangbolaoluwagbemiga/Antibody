@@ -112,6 +112,8 @@ and a deployed vault (52 tests). Plus opt-in suites:
 
 ## Live on Unichain Sepolia
 
+App: **https://antibody-delta.vercel.app** · every contract below is source-verified on Uniscan.
+
 | Contract | Address |
 |---|---|
 | AntibodyHook | `0x88a9a162fF1B88C5C4cAe576a5A9D80248CCb0c0` |
@@ -186,6 +188,8 @@ guard set too loose) is the failure Antibody's valuation is built against.
 
 ## Try it
 
+- The live app: https://antibody-delta.vercel.app (vaults at `#/vaults`, open a vault at `#/open`, fire a
+  real sandwich at `#/attack`).
 - Frontend: `cd frontend && pnpm install && pnpm dev`, then open `#/vaults`. Mint test tUSDC, deposit,
   exit, move between curators, settle a period. Open your own vault at `#/open`, and run it with the
   bot described in [docs/CURATOR_BOT.md](docs/CURATOR_BOT.md).

@@ -60,3 +60,5 @@ video/out/
 frontend/test-results/
 frontend/playwright-report/
 video/pitch/build/
+.vercel
+.env*.local

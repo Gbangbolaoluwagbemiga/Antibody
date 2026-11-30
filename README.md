@@ -135,6 +135,8 @@ Continues UHI10 project `HK-UHI10-1010`; the sections after the divider describe
 
 ## Live on Unichain Sepolia
 
+**The app: https://antibody-delta.vercel.app.** Every contract below is source-verified on Uniscan.
+
 | Contract | Address |
 |---|---|
 | AntibodyHook (curation pools, flow quality) | [`0x88a9a162fF1B88C5C4cAe576a5A9D80248CCb0c0`](https://sepolia.uniscan.xyz/address/0x88a9a162fF1B88C5C4cAe576a5A9D80248CCb0c0) |
