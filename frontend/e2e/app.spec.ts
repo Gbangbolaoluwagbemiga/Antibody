@@ -152,7 +152,7 @@ test.describe("every page, read from chain", () => {
       const text = await rows.nth(i).innerText();
       expect(text).toContain(`${flows[i].label} pool`);
       // The share moves only when a new block trades, so allow one step of drift between reads.
-      const shown = Number(text.match(/([\d.]+)%/)![1]);
+      const shown = Number((await rows.nth(i).locator("td").nth(1).innerText()).replace("%", ""));
       expect(Math.abs(shown - flows[i].toxicShareBps / 100)).toBeLessThanOrEqual(5);
     }
     const best = flows.findIndex((f) => f.best);
