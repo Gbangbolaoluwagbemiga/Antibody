@@ -103,7 +103,11 @@ function FlowPanel() {
 
 export function Vaults() {
   const { vaults, error } = useVaults();
-  const ranked = vaults ? [...vaults].sort((a, b) => b.score - a.score || excessBps(b) - excessBps(a)) : null;
+  const [showEmpty, setShowEmpty] = useState(false);
+  const all = vaults ? [...vaults].sort((a, b) => b.score - a.score || excessBps(b) - excessBps(a)) : null;
+  // Anyone can open a vault, so the registry fills with ones nobody has deposited in; they wait behind a toggle.
+  const empty = all ? all.filter((v) => v.supply === 0n).length : 0;
+  const ranked = all && !showEmpty ? all.filter((v) => v.supply > 0n) : all;
 
   return (
     <>
@@ -136,7 +140,7 @@ export function Vaults() {
           </p>
           {error && <p className="ws-error">Could not read the chain: {error}</p>}
           {!ranked && !error && <p className="footnote">Reading vaults from chain…</p>}
-          {ranked && ranked.length === 0 && <p className="footnote">No vaults opened yet.</p>}
+          {ranked && ranked.length === 0 && empty === 0 && <p className="footnote">No vaults opened yet.</p>}
           {ranked && ranked.length > 0 && (
             <div className="table-scroll">
               <table>
@@ -170,6 +174,14 @@ export function Vaults() {
                 </tbody>
               </table>
             </div>
+          )}
+          {empty > 0 && (
+            <p className="footnote">
+              <button type="button" className="linkish" onClick={() => setShowEmpty((s) => !s)}>
+                {showEmpty ? "Hide" : "Show"} {empty} empty {empty === 1 ? "vault" : "vaults"}
+              </button>{" "}
+              (opened, with nothing deposited yet).
+            </p>
           )}
           <p className="footnote">
             Values in tUSDC at the price record. “vs benchmark” is this period's result so far; the score

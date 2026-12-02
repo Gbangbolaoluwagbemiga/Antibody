@@ -164,18 +164,24 @@ test.describe("every page, read from chain", () => {
     const addrs = await listVaults();
     expect(addrs.length).toBeGreaterThanOrEqual(2);
     await page.goto("/#/vaults");
-    const rows = page.locator("tbody tr");
-    await expect(rows).toHaveCount(addrs.length);
+    const board = page.locator("section", { has: page.locator("h2", { hasText: "Curators, ranked by their record" }) });
+    const views = await Promise.all(addrs.map(readVault));
+    const funded = views.filter((v) => v.supply > 0n).length;
+    // Vaults nobody has deposited in wait behind a toggle; every vault is listed once it is opened.
+    await expect(board.locator("tbody tr")).toHaveCount(funded);
+    if (funded < addrs.length) await board.getByRole("button", { name: /^Show \d+ empty vaults?$/ }).click();
+    await expect(board.locator("tbody tr")).toHaveCount(addrs.length);
     for (const a of addrs) {
       const v = await readVault(a);
-      const row = page.locator("tbody tr", { has: page.locator(`a[href="#/vaults/${a}"]`) });
+      const row = board.locator("tbody tr", { has: page.locator(`a[href="#/vaults/${a}"]`) });
       await expect(row).toContainText(v.name);
       await expect(row).toContainText(`${v.curator.slice(0, 6)}…${v.curator.slice(-4)}`);
       await expect(row).toContainText(`${v.score} · ${(v.multiplierBps / 10_000).toFixed(2)}×`);
       // Value moves with every block the keeper trades in, so compare to within 0.5%.
       const shown = Number((await row.locator("td").nth(3).innerText()).replace(/,/g, ""));
       const chain = Number(v.nav) / 1e6;
-      expect(Math.abs(shown - chain) / chain).toBeLessThan(0.005);
+      if (chain === 0) expect(shown).toBe(0);
+      else expect(Math.abs(shown - chain) / chain).toBeLessThan(0.005);
       await expect(row.locator(".sig")).toHaveText(v.calm ? "open" : /paused/);
     }
   });

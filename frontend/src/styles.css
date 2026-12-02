@@ -835,3 +835,15 @@ td.neg, .value.neg, .neg { color: var(--status-flagged); }
 .guard-fill.is-over { background: var(--status-flagged); }
 .guard-gap { text-align: right; }
 .ws .toggle { align-self: flex-start; }
+
+/* A button that reads as a link, for small in-text toggles. */
+.linkish {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
