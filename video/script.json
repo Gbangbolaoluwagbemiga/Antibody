@@ -101,7 +101,7 @@
     {
       "id": "17-backtest",
       "scene": "Verify page, scrolling to the limitations.",
-      "text": "I also replayed a full day of real mainnet swaps through these contracts. It found three bugs, changed how the hook prices large trades, and compared three ways to choose a pool: staying put, chasing APR, and following flow quality. The ERC-4626 test suite caught one more bug. Every one of them is fixed in what you see live."
+      "text": "I also replayed a full day of real mainnet swaps through these contracts. It found three bugs. Every one of them is fixed in what you see live."
     },
     {
       "id": "18-close",

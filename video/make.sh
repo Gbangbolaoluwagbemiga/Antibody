@@ -6,13 +6,16 @@
 #
 # The recording is re-made for each voice, so every scene lasts exactly as long as its line.
 # DEMO_FUNDER_KEY is any Unichain Sepolia key with a little ETH; each recording opens a fresh wallet.
-# The wallet is real MetaMask, fetched and verified by video/metamask.sh (DEMO_WALLET=test: the injected
-# test wallet instead).
+# The wallet is real Rabby, fetched by video/rabby.sh (DEMO_WALLET=metamask: real MetaMask, verified by
+# video/metamask.sh; DEMO_WALLET=test: the injected test wallet). DEMO_APP=<url> records the hosted app.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${DEMO_FUNDER_KEY:?set DEMO_FUNDER_KEY}"
 
-if [ "${DEMO_WALLET:-metamask}" = metamask ] && [ -z "${METAMASK_EXT:-}" ]; then
+if [ "${DEMO_WALLET:-rabby}" = rabby ] && [ -z "${RABBY_EXT:-}" ]; then
+  RABBY_EXT="$("$here/rabby.sh")"; export RABBY_EXT
+fi
+if [ "${DEMO_WALLET:-rabby}" = metamask ] && [ -z "${METAMASK_EXT:-}" ]; then
   METAMASK_EXT="$("$here/metamask.sh")"; export METAMASK_EXT
 fi
 if [ $# -ge 1 ]; then node "$here/voice.mjs" --from "$1"; else node "$here/voice.mjs"; fi

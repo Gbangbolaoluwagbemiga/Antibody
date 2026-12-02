@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodeFunctionData, formatUnits, parseEther, type Address, type Hex } from "viem";
-import { english, generateMnemonic, generatePrivateKey, mnemonicToAccount } from "viem/accounts";
+import { english, generateMnemonic, generatePrivateKey, mnemonicToAccount, privateKeyToAccount } from "viem/accounts";
 import { CURATION, listVaults, readVault } from "../../src/lib/curation";
 import { MIGRATOR_ABI, TOKEN_ABI, VAULT_ABI } from "../../src/lib/curationAbi";
 import { TestWallet, type PendingTx } from "../wallet";
@@ -37,8 +37,9 @@ const durations: Record<string, number> = JSON.parse(readFileSync(join(BUILD, "d
 const GAP = 0.6;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const APP = "http://localhost:5174";
-const MODE = process.env.DEMO_WALLET ?? "metamask";
+// DEMO_APP records against the hosted app, so MetaMask shows its real address.
+const APP = process.env.DEMO_APP ?? "http://localhost:5174";
+const MODE = process.env.DEMO_WALLET ?? "rabby";
 /** Where MetaMask's window sits in the film: Chrome puts an extension's window top-right. */
 const POPUP = { x: 1920 - 400 - 24, y: 24, w: 400, h: 640 };
 
@@ -76,6 +77,7 @@ test("record the walkthrough", async ({ browser }) => {
   const vaults = await Promise.all((await listVaults()).map(readVault));
   const tight = vaults.find((v) => /Tight/.test(v.name))!;
   const wide = vaults.find((v) => /Wide|Flow/.test(v.name))!;
+  const funded = vaults.filter((v) => v.supply > 0n); // the leaderboard hides vaults nobody has deposited in
 
   const popups: Array<{ dir: string; frames: Array<{ file: string; t: number }>; open: number; close: number }> = [];
   let page: Page;
@@ -83,7 +85,15 @@ test("record the walkthrough", async ({ browser }) => {
   let wallet: Wallet;
   let ctx: BrowserContext;
 
-  if (MODE === "metamask") {
+  if (MODE === "rabby") {
+    // ── real Rabby, set up off camera ──
+    const rb = await Rabby.setUp(funder);
+    ctx = rb.ctx;
+    page = rb.app;
+    human = new Human(page);
+    rb.bind(human, popups);
+    wallet = rb;
+  } else if (MODE === "metamask") {
     // ── real MetaMask, set up off camera ──
     const mm = await MetaMask.setUp(funder);
     ctx = mm.ctx;
@@ -125,6 +135,7 @@ test("record the walkthrough", async ({ browser }) => {
   };
 
   const section = (title: string) => page.locator("section", { has: page.locator("h2", { hasText: title }) });
+  const board = section("Curators, ranked by their record");
   const done = (label: string) =>
     expect(page.locator(".ws-result", { hasText: `${label}: confirmed` })).toBeVisible({ timeout: 90_000 });
 
@@ -190,21 +201,21 @@ test("record the walkthrough", async ({ browser }) => {
 
   await scene("04-answer", async () => {
     await human.click(page.locator(".sidebar-nav a", { hasText: "Curated vaults" }));
-    await expect(page.locator("tbody tr")).toHaveCount(vaults.length);
+    await expect(board.locator("tbody tr")).toHaveCount(funded.length);
     await sleep(800);
     await human.hover(page.locator("section.is-hero .sub em").first(), 1_200);
   });
 
   await scene("05-leaderboard", async () => {
-    for (let i = 0; i < vaults.length; i++) {
-      await human.hover(page.locator("tbody tr").nth(i).locator("td").nth(1), 800);
+    for (let i = 0; i < funded.length; i++) {
+      await human.hover(board.locator("tbody tr").nth(i).locator("td").nth(1), 800);
       await sleep(700);
     }
-    await human.hover(page.locator("tbody tr", { hasText: "Passive" }).locator("td").nth(2), 900);
+    await human.hover(board.locator("tbody tr", { hasText: "Passive" }).locator("td").nth(2), 900);
     await sleep(2_000);
-    await human.hover(page.locator("tbody tr").nth(0).locator("td").nth(6), 1_000);
+    await human.hover(board.locator("tbody tr").nth(0).locator("td").nth(6), 1_000);
     await sleep(1_200);
-    await human.hover(page.locator("tbody tr").nth(0).locator("td").nth(7), 800);
+    await human.hover(board.locator("tbody tr").nth(0).locator("td").nth(7), 800);
   });
 
   await scene("05b-flow", async () => {
@@ -345,16 +356,13 @@ test("record the walkthrough", async ({ browser }) => {
 
   await scene("17-backtest", async () => {
     await human.scrollTo(section("A day of real mainnet flow, replayed"), "start");
-    await human.hover(section("A day of real mainnet flow, replayed").locator("dt").nth(0), 1_000);
-    await sleep(3_500);
-    await human.hover(section("A day of real mainnet flow, replayed").locator("dt").nth(1), 900);
-    await sleep(1_500);
-    await human.hover(section("A day of real mainnet flow, replayed").locator("dt").nth(2), 900);
+    for (let i = 0; i < 3; i++) await human.hover(section("A day of real mainnet flow, replayed").locator("dt").nth(i), 900);
   });
 
+  // The closing words play over the last of the evidence, not over a title card.
   await scene("18-close", async () => {
-    await page.mouse.move(-50, -50);
-    await page.setContent(closingCard(script.closingCard), { waitUntil: "load" });
+    await human.scrollTo(section("What running it on a real chain caught"), "start");
+    await human.hover(section("What running it on a real chain caught").locator("h2"), 1_200);
   });
 
   await sleep(800);
@@ -621,6 +629,206 @@ async function fitWindow(ctx: BrowserContext, page: Page, w: number, h: number) 
   if (iw !== w || ih !== h) throw new Error(`app window is ${iw}×${ih}, wanted ${w}×${h}`);
 }
 
+/**
+ * Real Rabby Wallet. The default: MetaMask's scanner flags every unrecognised *.vercel.app domain as a
+ * drainer and buries each transaction under three warning screens; Rabby shows the site as it is.
+ */
+class Rabby implements Wallet {
+  address: Address;
+  private human!: Human;
+  private popups!: Array<{ dir: string; frames: Array<{ file: string; t: number }>; open: number; close: number }>;
+  private count = 0;
+
+  private constructor(readonly ctx: BrowserContext, readonly id: string, readonly app: Page, address: Address) {
+    this.address = address;
+  }
+
+  bind(human: Human, popups: Rabby["popups"]) {
+    this.human = human;
+    this.popups = popups;
+  }
+
+  sent() {
+    return this.count;
+  }
+
+  /** A fresh wallet from a new private key, funded, onboarded and on Unichain Sepolia. */
+  static async setUp(funder: TestWallet): Promise<Rabby> {
+    const ext = process.env.RABBY_EXT;
+    if (!ext) throw new Error("set RABBY_EXT to the unpacked Rabby Chrome build (video/rabby.sh)");
+    const key = generatePrivateKey();
+    const password = `Demo-${randomBytes(9).toString("base64url")}`;
+    const address = privateKeyToAccount(key).address;
+    console.log("rabby: funding");
+    const fund = await funder.wallet.sendTransaction({ to: address, value: parseEther("0.0002") });
+    await funder.pub.waitForTransactionReceipt({ hash: fund });
+
+    console.log("rabby: launching");
+    const profile = join(BUILD, "rabby-profile");
+    rmSync(profile, { recursive: true, force: true });
+    const ctx = await chromium.launchPersistentContext(profile, {
+      channel: "chromium",
+      headless: true,
+      viewport: null, // as for MetaMask: the app's window is sized by fitWindow, each wallet window by itself
+      colorScheme: "dark",
+      args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--window-size=1920,1167"],
+    });
+    let [sw] = ctx.serviceWorkers();
+    if (!sw) sw = await ctx.waitForEvent("serviceworker");
+    const id = sw.url().split("/")[2];
+    await sleep(3_000);
+    const home = ctx.pages().find((p) => p.url().includes(id)) ?? (await ctx.newPage());
+    if (!home.url().includes(id)) await home.goto(`chrome-extension://${id}/index.html`);
+
+    console.log("rabby: onboarding", home.url());
+    // Onboarding, importing the new key. Usage data sharing is switched off.
+    await home.getByRole("button", { name: "I already have an address" }).click();
+    await home.getByText("Seed Phrase or Private Key").click();
+    await home.getByText("Private Key", { exact: true }).click();
+    await home.getByRole("textbox", { name: "Input private key" }).fill(key);
+    await home.getByRole("button", { name: "Next" }).click();
+    await home.getByRole("textbox", { name: "Password (8 characters min)" }).fill(password);
+    await home.getByRole("textbox", { name: "Confirm Password" }).fill(password);
+    await home.getByRole("switch", { name: "Help improve Rabby" }).click();
+    await home.getByRole("button", { name: "Confirm" }).click();
+    await home.getByRole("button", { name: "Open Wallet" }).waitFor({ timeout: 30_000 });
+
+    console.log("rabby: opening the app");
+    const app = await ctx.newPage();
+    await app.addInitScript(CURSOR);
+    await app.goto(`${APP}/#/`);
+    await fitWindow(ctx, app, 1920, 1080);
+    const rb = new Rabby(ctx, id, app, address);
+    const shots = async (why: unknown) => {
+      for (const [i, pg] of ctx.pages().entries()) await pg.screenshot({ path: join(BUILD, `rabby-setup-${i}.png`), timeout: 5_000 }).catch(() => {});
+      throw why;
+    };
+    await rb.offCamera(app, home).catch(shots);
+    return rb;
+  }
+
+  private async offCamera(app: Page, home: Page) {
+
+    // Add Unichain Sepolia, still off camera: Rabby connects the site first, then asks to add it.
+    await app.waitForLoadState("networkidle").catch(() => {});
+    void app.evaluate(() =>
+      (window as any).ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [{
+          chainId: "0x515",
+          chainName: "Unichain Sepolia",
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          rpcUrls: ["https://unichain-sepolia-rpc.publicnode.com"],
+          blockExplorerUrls: ["https://sepolia.uniscan.xyz"],
+        }],
+      })
+    ).catch(() => {});
+    console.log("rabby: connecting off camera");
+    const connect = await this.window();
+    await this.press(connect, ["Ignore all", "Connect"]);
+    console.log("rabby: adding Unichain Sepolia");
+    const add = await this.window();
+    await this.press(add, ["Add"]);
+    console.log("rabby: disconnecting");
+    await sleep(1_500);
+    // Disconnect, so the connect on camera is Rabby's own window.
+    await app.evaluate(() =>
+      (window as any).ethereum.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] })
+    );
+    await home.close();
+    await app.goto(`${APP}/#/`);
+    await app.bringToFront();
+    expect(await app.evaluate(() => (window as any).ethereum.request({ method: "eth_chainId" }))).toBe("0x515");
+  }
+
+  /** The approval window Rabby opened for the pending request. */
+  private async window(): Promise<Page> {
+    // A hard deadline on every probe: a window touched before it has finished opening can stall a call.
+    const within = <T,>(p: Promise<T>, ms: number) =>
+      Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("timed out")), ms))]);
+    const until = Date.now() + 45_000;
+    while (Date.now() < until) {
+      const n = this.ctx.pages().filter((p) => !p.isClosed() && p.url().includes(`${this.id}/notification.html`)).pop();
+      if (n) {
+        await sleep(1_500); // let it finish opening
+        const ready = await within(
+          n.getByRole("button", { name: /^(Connect|Sign|Add|Cancel)$/ }).first().waitFor({ state: "visible", timeout: 8_000 }),
+          10_000,
+        ).then(() => true, () => false);
+        if (ready) return n;
+      }
+      await sleep(400);
+    }
+    throw new Error("Rabby never opened its approval window");
+  }
+
+  /** Off camera: presses each named button in turn, skipping any that is not showing. */
+  private async press(n: Page, names: string[]) {
+    for (const name of names) {
+      const b = name === "Ignore all" ? n.getByText(name) : n.getByRole("button", { name, exact: true });
+      if (await b.isVisible().catch(() => false)) await b.click();
+      await sleep(500);
+    }
+  }
+
+  connect() {
+    return this.flow();
+  }
+
+  async approve() {
+    await this.flow();
+    this.count++;
+  }
+
+  /** The hand drifts to the wallet window and works through it: Connect, or Sign and then Confirm. */
+  private async flow() {
+    const toward = { x: POPUP.x + 160, y: POPUP.y + 300 };
+    await this.human.moveTo(toward.x, toward.y, 650);
+    const n = await this.window();
+    await n.setViewportSize({ width: POPUP.w, height: POPUP.h }).catch(() => {});
+    await n.evaluate(CURSOR).catch(() => {});
+    await sleep(500); // let the screen finish drawing before it appears in the film
+    const k = this.popups.length;
+    const dir = join(BUILD, "popups", String(k));
+    const rec = await screencast(n, dir, { w: POPUP.w, h: POPUP.h });
+    while (rec.frames.length === 0) await sleep(50);
+    const open = Date.now() / 1000;
+    await this.app.evaluate(() => {
+      const c = document.getElementById("__cursor");
+      if (c) c.style.opacity = "0";
+    });
+    const hand = new Human(n, toward.x - POPUP.x, toward.y - POPUP.y, false);
+    await n.mouse.move(hand.x, hand.y);
+    await sleep(900); // reading what is being approved
+    for (let i = 0; i < 6 && !n.isClosed(); i++) {
+      const ignore = n.getByText("Ignore all");
+      const connect = n.getByRole("button", { name: "Connect", exact: true });
+      const sign = n.getByRole("button", { name: "Sign", exact: true });
+      const confirm = n.getByRole("button", { name: "Confirm", exact: true });
+      if (await ignore.isVisible().catch(() => false)) await hand.click(ignore, 500);
+      else if (await confirm.isVisible().catch(() => false)) { await hand.click(confirm, 600); break; }
+      else if (await sign.isEnabled().catch(() => false) && (await sign.isVisible().catch(() => false))) await hand.click(sign, 600);
+      else if (await connect.isEnabled().catch(() => false) && (await connect.isVisible().catch(() => false))) { await hand.click(connect, 600); break; }
+      await sleep(700);
+    }
+    await sleep(350);
+    const close = Date.now() / 1000;
+    await rec.stop();
+    this.popups.push({ dir: `popups/${k}`, frames: rec.frames, open, close });
+    // Rabby closes its own window once the request is handled; closing it sooner could cancel it.
+    for (let i = 0; i < 20 && !n.isClosed(); i++) await sleep(250);
+    if (!n.isClosed()) await n.close().catch(() => {});
+    await this.app.bringToFront();
+    this.human.x = POPUP.x + hand.x;
+    this.human.y = POPUP.y + hand.y;
+    await this.app.mouse.move(this.human.x, this.human.y);
+    await this.app.evaluate(() => {
+      const c = document.getElementById("__cursor");
+      if (c) c.style.opacity = "1";
+    });
+  }
+}
+
 class MetaMask implements Wallet {
   address: Address;
   private human!: Human;
@@ -710,6 +918,7 @@ class MetaMask implements Wallet {
     await note.getByTestId("confirm-footer-button").click();
     await sleep(1_500);
     await note.close();
+
     await home.close();
     // Headless Chrome stops drawing a tab that isn't in front, and the screencast goes silent with it.
     await app.bringToFront();
@@ -764,7 +973,28 @@ class MetaMask implements Wallet {
     const hand = new Human(n, toward.x - POPUP.x, toward.y - POPUP.y, false);
     await n.mouse.move(hand.x, hand.y);
     await sleep(900); // reading what is being approved
-    await hand.click(n.getByTestId(testId), 600);
+    // MetaMask's scanner flags every unrecognised *.vercel.app domain as malicious. A connect asks
+    // twice ("Connect anyway", "Continue at your own risk", "Connect anyway"); a transaction's button
+    // reads "Review alert" until the risk is acknowledged. Click whatever it asks until it is done.
+    for (let i = 0; i < 8; i++) {
+      const anyway = n.getByRole("button", { name: /Connect anyway/i });
+      const ack = n.getByText(/I have acknowledged the risk/i);
+      const gotIt = n.getByRole("button", { name: /^Got it$/i });
+      const target = n.getByTestId(testId);
+      if (await anyway.isVisible().catch(() => false)) {
+        await sleep(1_000); // long enough to read it
+        await hand.click(anyway, 600);
+      } else if (await gotIt.isVisible().catch(() => false)) {
+        if (!(await gotIt.isEnabled().catch(() => false))) await hand.click(ack, 600);
+        else await hand.click(gotIt, 500);
+      } else if (await target.isVisible().catch(() => false)) {
+        const alert = /Review alert/i.test((await target.textContent().catch(() => "")) ?? "");
+        await hand.click(target, 600);
+        if (!alert && testId !== "confirm-btn") break; // confirmed; the next request opens its own window
+      } else break;
+      await sleep(900);
+      if (n.isClosed()) break;
+    }
     await sleep(350);
     const close = Date.now() / 1000;
     await rec.stop();
