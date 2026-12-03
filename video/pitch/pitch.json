@@ -1,7 +1,7 @@
 {
   "voice": "Samantha",
   "rate": 188,
-  "maxSeconds": 60,
+  "maxSeconds": 95,
   "segments": [
     {
       "id": "p01-hook",
@@ -82,7 +82,7 @@
         1440,
         810
       ],
-      "text": "Here's a real MetaMask deposit: one thousand test USDC, priced at the record, never at spot.",
+      "text": "Here's a real Rabby deposit: one thousand test USDC, priced at the record, never at spot.",
       "window": [
         9.5,
         18.4

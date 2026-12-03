@@ -29,7 +29,9 @@ const ff = (args) => execFileSync("ffmpeg", ["-y", "-v", "error", ...args], { st
 // The film starts at the first scene; its clock fast-forwards waits but never a wallet window.
 const t0 = marks[0].t;
 const popups = existsSync(join(build, "popups.json")) ? JSON.parse(readFileSync(join(build, "popups.json"), "utf8")) : [];
-const { end, map } = timeMap(marks, durations, popups);
+const cuts = existsSync(join(build, "cuts.json")) ? JSON.parse(readFileSync(join(build, "cuts.json"), "utf8")) : [];
+const holds = existsSync(join(build, "holds.json")) ? JSON.parse(readFileSync(join(build, "holds.json"), "utf8")) : [];
+const { end, map } = timeMap(marks, durations, popups, { cuts, holds });
 
 // ── picture ──
 const lines = ["ffconcat version 1.0"];

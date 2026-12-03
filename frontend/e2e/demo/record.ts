@@ -1,6 +1,6 @@
 import { test, expect, chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodeFunctionData, formatUnits, parseEther, type Address, type Hex } from "viem";
@@ -46,6 +46,10 @@ const POPUP = { x: 1920 - 400 - 24, y: 24, w: 400, h: 640 };
 type Recording = { frames: Array<{ file: string; t: number }>; stop: () => Promise<void> };
 
 /** Chrome's screencast of one page, each frame saved with its own timestamp. */
+/** Settles within ms whatever happens: a call into a window that closed itself can otherwise wait forever. */
+const within = <T,>(p: Promise<T>, ms: number) =>
+  Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("timed out")), ms))]);
+
 async function screencast(page: Page, dir: string, size: { w: number; h: number }): Promise<Recording> {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -61,8 +65,8 @@ async function screencast(page: Page, dir: string, size: { w: number; h: number 
   return {
     frames,
     stop: async () => {
-      await cdp.send("Page.stopScreencast").catch(() => {});
-      await cdp.detach().catch(() => {});
+      await within(cdp.send("Page.stopScreencast"), 3_000).catch(() => {});
+      await within(cdp.detach(), 3_000).catch(() => {});
     },
   };
 }
@@ -87,7 +91,11 @@ test("record the walkthrough", async ({ browser }) => {
 
   if (MODE === "rabby") {
     // ── real Rabby, set up off camera ──
-    const rb = await Rabby.setUp(funder);
+    // One retry: a fresh profile clears whatever stalled the first attempt.
+    const rb = await Rabby.setUp(funder).catch((e) => {
+      console.log("rabby: setup failed, retrying:", String(e).split("\n")[0]);
+      return Rabby.setUp(funder);
+    });
     ctx = rb.ctx;
     page = rb.app;
     human = new Human(page);
@@ -125,17 +133,72 @@ test("record the walkthrough", async ({ browser }) => {
   await sleep(400);
 
   const marks: Array<{ id: string; t: number }> = [];
-  const scene = async (id: string, act: () => Promise<void>) => {
+  // Cue times (seconds into each scene's line) from video/cues.json: the cursor reaches the thing
+  // being described on the word that describes it. Scenes without cues move straight away.
+  const CUES: Record<string, Record<string, number>> = existsSync(join(VIDEO, "cues.json"))
+    ? JSON.parse(readFileSync(join(VIDEO, "cues.json"), "utf8"))
+    : {};
+  let cur = { id: "", t0: 0 };
+  /** Waits until the narration reaches cue `name`, less `lead` ms (so a move that takes `lead` lands on it). */
+  const at = async (name: string, lead = 0) => {
+    const c = CUES[cur.id]?.[name];
+    if (c === undefined) return;
+    const wait = cur.t0 + c * 1000 - lead - Date.now();
+    if (wait > 0) await sleep(wait);
+  };
+  /** The hand arrives on `loc` as the narration says cue `name`. */
+  const point = async (name: string, loc: Locator, ms = 650) => {
+    await at(name, ms);
+    await human.hover(loc, ms);
+  };
+  /** Clicks `loc` as the narration says cue `name`. */
+  const press = async (name: string, loc: Locator, ms = 650) => {
+    await at(name, ms + 400);
+    await human.click(loc, ms);
+  };
+  // Stretches of recording to drop from the film entirely (a page loading between two scenes).
+  const cuts: Array<[number, number]> = [];
+
+  // Stretches to play at real speed although they fall in a scene's fast-forwarded tail: a click
+  // that changes page, so the viewer sees what was clicked.
+  const holds: Array<[number, number]> = [];
+  const held = async (what: () => Promise<void>) => {
+    const a = Date.now() / 1000 - 0.2;
+    await what();
+    holds.push([a, Date.now() / 1000 + 0.3]);
+  };
+
+  /**
+   * One scene: its line plays from the moment it starts. An act may return false to throw the take
+   * away (a live attack whose legs split across blocks): the whole take is cut from the film and the
+   * scene starts again, so the film shows one clean run.
+   */
+  const scene = async (id: string, act: () => Promise<void | false>, takes = 1) => {
     if (!(id in durations)) throw new Error(`no clip for ${id}`);
-    const t0 = Date.now();
-    marks.push({ id, t: t0 / 1000 });
-    await act();
-    const left = (durations[id] + GAP) * 1000 - (Date.now() - t0);
-    if (left > 0) await sleep(left);
+    for (let take = 1; ; take++) {
+      // A wallet window left open steals the front, and a page that is not in front stops drawing.
+      for (const p of ctx.pages()) if (p !== page && p.url().includes("notification.html")) await within(p.close(), 3_000).catch(() => {});
+      await within(page.bringToFront(), 3_000).catch(() => {});
+      const t0 = Date.now();
+      cur = { id, t0 };
+      marks.push({ id, t: t0 / 1000 });
+      const ok = await act();
+      if (ok === false && take < takes) {
+        marks.pop();
+        cuts.push([t0 / 1000 - 0.05, Date.now() / 1000]);
+        console.log(`${id}: take ${take} thrown away, starting again`);
+        continue;
+      }
+      const left = (durations[id] + GAP) * 1000 - (Date.now() - t0);
+      if (left > 0) await sleep(left);
+      return;
+    }
   };
 
   const section = (title: string) => page.locator("section", { has: page.locator("h2", { hasText: title }) });
   const board = section("Curators, ranked by their record");
+  const flow = page.locator("[data-testid=flow-panel]");
+  const limits = section("What protects a depositor").locator("dl.limits");
   const done = (label: string) =>
     expect(page.locator(".ws-result", { hasText: `${label}: confirmed` })).toBeVisible({ timeout: 90_000 });
 
@@ -143,114 +206,125 @@ test("record the walkthrough", async ({ browser }) => {
   await scene("01-intro", async () => {});
 
   await scene("02-problem", async () => {
-    await human.hover(page.locator("section.is-hero h2").first(), 1_400);
-    await human.hover(page.locator("dl.limits dt").nth(0), 1_200);
+    await human.hover(page.locator("section.is-hero h2").first(), 1_200);
+    await point("manager", page.locator("dl.limits dt").nth(0));
+    await point("market", page.locator("dl.limits dd").nth(0));
   });
 
   await scene("03-problem", async () => {
-    await human.hover(page.locator("dl.limits dd").nth(0), 1_400);
-    await sleep(3_500);
-    await human.hover(page.locator("dl.limits dt").nth(1), 1_200);
-    await sleep(2_500);
-    await human.hover(page.locator("dl.limits dd").nth(1), 1_000);
+    await point("paid", page.locator("dl.limits dd").nth(0));
+    await point("spot", page.locator("dl.limits dt").nth(1));
+    await point("swap", page.locator("dl.limits dd").nth(1));
   });
 
   await scene("03b-attack", async () => {
     await human.click(page.locator(".sidebar-nav a", { hasText: "The attack" }));
     const fire = page.getByRole("button", { name: "Run a live sandwich attack" });
     await human.scrollTo(fire, "center");
-    await sleep(600);
-    // The three legs must land in one block for the hook to call it a sandwich. On a busy public
-    // endpoint they occasionally straddle two; then fire again once the cooldown has passed, so the
-    // film shows what the narration says. The waits in between are fast-forwarded in the edit.
-    for (let attempt = 0; attempt < 4; attempt++) {
-      await expect(fire).toBeEnabled({ timeout: 60_000 });
-      await human.click(fire);
-      // Legs appear one by one as their receipts arrive: wait for all three before judging.
-      await expect(page.locator(".feed-legs > *")).toHaveCount(3, { timeout: 150_000 });
-      const caught = await page.locator(".feed-legs .is-flagged").first().waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false);
-      if (caught) break;
-      await sleep(21_000);
+    await human.hover(fire, 600);
+    await expect(fire).toBeEnabled({ timeout: 60_000 });
+    await press("fire", fire);
+    // Legs appear one by one as their receipts arrive: wait for all three before judging.
+    await expect(page.locator(".feed-legs > *")).toHaveCount(3, { timeout: 150_000 });
+    const caught = await page.locator(".feed-legs .is-flagged").first().waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false);
+    if (!caught) {
+      // The three legs must share a block for the hook to call it a sandwich, and on a public
+      // testnet they sometimes split. Throw the take away: back to where the last line left off,
+      // wait out the attack's cooldown off camera, and run the scene again.
+      await page.goto(`${APP}/#/`);
+      await expect(page.locator("dl.limits dd").nth(1)).toBeVisible();
+      await human.scrollTo(page.locator("dl.limits dd").nth(1), "center");
+      await human.hover(page.locator("dl.limits dd").nth(1), 300);
+      await sleep(22_000);
+      return false;
     }
-    await human.scrollTo(page.locator(".attack-result"), "center");
     const legs = page.locator(".feed-legs > *");
-    for (let i = 0; i < 3; i++) {
-      await human.hover(legs.nth(i), 700);
-      await sleep(700);
-    }
-    await human.hover(page.locator(".feed-legs .is-flagged"), 900);
-  });
+    await point("legs", legs.nth(0));
+    await human.hover(legs.nth(1), 500);
+    await point("caught", page.locator(".feed-legs .is-flagged"));
+    await human.scrollTo(page.locator(".attack-result"), "center");
+    await point("fee", page.locator(".attack-result"));
+  }, 5);
 
   await scene("03c-quote", async () => {
     await human.click(page.locator(".sidebar-nav a", { hasText: "Try it" }));
     const slider = page.locator(".probe input[type=range]").first();
     await human.scrollTo(slider, "center");
-    await sleep(700);
+    await point("quote", page.locator(".probe").first().locator(".probe-fee"));
     const box = (await slider.boundingBox())!;
     const y = box.y + box.height / 2;
-    // Grab the thumb where it sits and drag it most of the way up, slowly, then back a little.
-    const from = box.x + box.width * 0.05;
-    await page.mouse.move(from, y, { steps: 12 });
+    // Grab the thumb as "a normal trader" begins, and drag it up through "even on a big trade".
+    await at("grab", 400);
+    await page.mouse.move(box.x + box.width * 0.05, y, { steps: 12 });
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.85, y, { steps: 60 });
-    await sleep(900);
-    await page.mouse.move(box.x + box.width * 0.55, y, { steps: 30 });
+    await page.mouse.move(box.x + box.width * 0.35, y, { steps: 40 });
+    await at("big");
+    await page.mouse.move(box.x + box.width * 0.62, y, { steps: 50 });
+    await sleep(600);
     await page.mouse.up();
-    await human.hover(page.locator(".probe").first().locator(".probe-fee"), 900);
+    await human.hover(page.locator(".probe").first().locator(".probe-fee"), 700);
   });
 
   await scene("04-answer", async () => {
     await human.click(page.locator(".sidebar-nav a", { hasText: "Curated vaults" }));
     await expect(board.locator("tbody tr")).toHaveCount(funded.length);
-    await sleep(800);
-    await human.hover(page.locator("section.is-hero .sub em").first(), 1_200);
+    await point("benchmark", page.locator("section.is-hero .sub em").first());
+    await point("beat", board.locator("th", { hasText: "vs benchmark" }));
   });
 
   await scene("05-leaderboard", async () => {
-    for (let i = 0; i < funded.length; i++) {
-      await human.hover(board.locator("tbody tr").nth(i).locator("td").nth(1), 800);
-      await sleep(700);
-    }
-    await human.hover(board.locator("tbody tr", { hasText: "Passive" }).locator("td").nth(2), 900);
-    await sleep(2_000);
-    await human.hover(board.locator("tbody tr").nth(0).locator("td").nth(6), 1_000);
-    await sleep(1_200);
-    await human.hover(board.locator("tbody tr").nth(0).locator("td").nth(7), 800);
+    const row = (i: number) => board.locator("tbody tr").nth(i);
+    await point("live", board.locator(".chip").first());
+    await point("curator", row(0).locator("td").nth(2));
+    await point("tight", row(0).locator("td").nth(1));
+    await point("flow", row(1).locator("td").nth(1));
+    await point("passive", row(2).locator("td").nth(1));
+    await point("control", row(2).locator("td").nth(4));
+    await point("score", row(0).locator("td").nth(6));
+    await point("capacity", row(0).locator("td").nth(7));
+    await point("admin", board.locator("p.sub").first());
   });
 
   await scene("05b-flow", async () => {
-    await human.scrollTo(page.locator("[data-testid=flow-panel]"), "start");
-    for (let i = 0; i < 3; i++) {
-      await human.hover(page.locator("[data-testid=flow-row]").nth(i), 700);
-      await sleep(900);
-    }
-    await human.hover(page.locator("[data-testid=flow-row] .sig-none"), 800);
+    await human.scrollTo(flow, "start");
+    await point("flagged", flow.locator("th", { hasText: "Flagged share" }));
+    for (const [cue, i] of [["sandwich", 0], ["arbitrage", 1], ["bursts", 2]] as const)
+      await point(cue, page.locator("[data-testid=flow-row]").nth(i).locator("td").nth(1));
+    await point("clean", flow.locator("th", { hasText: "Fees from clean flow" }));
+    await point("follows", page.locator("[data-testid=flow-row] .sig-none"));
+    await point("apr", flow.locator("p.sub").first());
   });
 
   await scene("06-protections", async () => {
     await human.scrollTo(section("What protects a depositor"), "start");
-    await human.hover(page.locator("dl.limits dt").nth(0), 1_000);
-    await sleep(3_000);
-    await human.hover(page.locator("dl.limits dt").nth(3), 1_200);
+    await point("spot", limits.locator("dt").nth(0));
+    await point("record", limits.locator("dd").nth(0));
+    await point("sandwich", limits.locator("dt").nth(1));
   });
 
-  await scene("07-open-vault", async () => {
+  // Open the vault between scenes, at real speed so the viewer sees which vault was clicked; only
+  // the wait while it reads from chain is fast-forwarded.
+  await held(async () => {
     await human.scrollTop();
-    await human.click(page.locator(`a[href="#/vaults/${tight.address}"]`));
-    await expect(page.locator(".tile")).toHaveCount(5);
-    await sleep(600);
-    for (let i = 0; i < 5; i++) {
-      await human.hover(page.locator(".tile").nth(i), 650);
-      await sleep(450);
-    }
+    await human.hover(page.locator(`a[href="#/vaults/${tight.address}"]`), 800);
+    await sleep(300);
+    await human.click(page.locator(`a[href="#/vaults/${tight.address}"]`), 300);
+  });
+  await expect(page.locator(".tile")).toHaveCount(5);
+  await sleep(500);
+
+  await scene("07-open-vault", async () => {
+    await point("vault", page.locator(".panel h2").first());
+    await at("chain", 300);
+    for (let i = 0; i < 5; i++) await human.hover(page.locator(".tile").nth(i), 550);
   });
 
   await scene("08-connect", async () => {
     await human.scrollTo(section("Your position"), "center");
-    await human.click(page.getByRole("button", { name: "Connect wallet" }));
+    await press("connect", page.getByRole("button", { name: "Connect wallet" }));
     await wallet.connect();
     await expect(page.locator(".ws-balance")).toContainText("tUSDC in wallet");
-    await sleep(500);
+    await sleep(400);
     await human.click(page.getByRole("button", { name: "Get 50,000 tUSDC" }));
     await wallet.approve();
     await done("Mint 50,000 test tUSDC");
@@ -258,8 +332,9 @@ test("record the walkthrough", async ({ browser }) => {
   });
 
   await scene("09-deposit", async () => {
+    await at("deposit", 300);
     await human.type(page.locator(".ws-field input"), "1000");
-    await sleep(500);
+    await sleep(400);
     await human.click(page.getByRole("button", { name: "Approve tUSDC" }));
     await wallet.approve();
     await done("Approve tUSDC");
@@ -272,98 +347,109 @@ test("record the walkthrough", async ({ browser }) => {
 
   await scene("10-positions-guard", async () => {
     await human.scrollTo(section("Where the money is"), "center");
-    await human.hover(section("Where the money is").locator("tbody tr").first(), 1_000);
-    await sleep(3_200);
+    await point("money", section("Where the money is").locator("tbody tr").first());
+    await at("guard", 900);
     await human.scrollTo(section("The price guard"), "center");
-    for (let i = 0; i < 3; i++) {
-      await human.hover(page.locator(".guard-row").nth(i).locator(".guard-track"), 700);
-      await sleep(600);
-    }
+    await human.hover(section("The price guard").locator("h2"), 500);
+    await point("drifts", page.locator(".guard-row").nth(0).locator(".guard-track"));
+    await human.hover(page.locator(".guard-row").nth(1).locator(".guard-track"), 500);
+    await human.hover(page.locator(".guard-row").nth(2).locator(".guard-track"), 500);
+    await point("stops", section("The price guard").locator("p.sub"));
   });
 
   await scene("11-exit", async () => {
     await human.scrollTo(section("Your position"), "center");
-    await human.click(page.getByRole("button", { name: "Exit", exact: true }));
-    await human.click(page.getByRole("button", { name: "25%" }));
+    await press("out", page.getByRole("button", { name: "Exit", exact: true }));
+    await human.click(page.getByRole("button", { name: "25%" }), 500);
     await expect(page.locator(".ba-row", { hasText: "As tUSDC" })).toContainText("tUSDC");
-    await human.hover(page.locator(".ba-row", { hasText: "As tUSDC" }), 800);
-    await sleep(900);
-    await human.hover(page.locator(".ba-row", { hasText: "In kind" }), 700);
-    await sleep(900);
-    await human.click(page.getByRole("button", { name: "Exit to tUSDC" }));
+    await point("simulates", page.locator(".ba-row", { hasText: "As tUSDC" }));
+    await point("quarter", page.getByRole("button", { name: "25%" }));
+    await point("floor", page.locator(".footnote", { hasText: "carries a floor" }));
+    await press("go", page.getByRole("button", { name: "Exit to tUSDC" }));
     await wallet.approve();
     await done("Exit to tUSDC");
   });
 
   await scene("12-in-kind", async () => {
-    await human.click(page.getByRole("button", { name: "25%" }));
+    await press("kind", page.getByRole("button", { name: "25%" }));
     await expect(page.locator(".ba-row", { hasText: "In kind" })).toContainText("tWETH");
-    await human.click(page.getByRole("button", { name: "Exit in kind" }));
+    await point("tokens", page.locator(".ba-row", { hasText: "In kind" }));
+    await press("go", page.getByRole("button", { name: "Exit in kind" }));
     await wallet.approve();
     await done("Exit in kind");
   });
 
   await scene("13-move", async () => {
-    await human.click(page.getByRole("button", { name: "Move curator" }));
-    await sleep(900);
-    await human.click(page.getByRole("button", { name: "Approve the migrator" }));
+    await press("curator", page.getByRole("button", { name: "Move curator" }));
+    await press("transaction", page.getByRole("button", { name: "Approve the migrator" }));
     await wallet.approve();
     await done("Approve the migrator");
     const move = page.getByRole("button", { name: /^Move to / });
     await expect(page.locator(".footnote", { hasText: "You would receive" })).toBeVisible({ timeout: 30_000 });
-    await human.hover(page.locator(".footnote", { hasText: "You would receive" }), 800);
-    await sleep(700);
+    await point("claims", page.locator(".footnote", { hasText: "You would receive" }));
     await human.click(move);
     await wallet.approve();
     await done("Move");
-    // Walk over to the destination during this scene's fast-forwarded tail, so the next line
-    // opens on the Wide vault rather than on a list that is still loading.
+    // Walk over to the destination in this scene's fast-forwarded tail, so the next line opens on it.
     await sleep(600);
-    await human.scrollTop();
-    await human.click(page.getByRole("link", { name: "← All vaults" }));
-    await human.click(page.locator(`a[href="#/vaults/${wide.address}"]`));
+    await held(async () => {
+      await human.scrollTop();
+      await human.click(page.getByRole("link", { name: "← All vaults" }));
+    });
+    await expect(board.locator("tbody tr")).toHaveCount(funded.length);
+    await held(async () => {
+      await human.hover(page.locator(`a[href="#/vaults/${wide.address}"]`), 800);
+      await sleep(300);
+      await human.click(page.locator(`a[href="#/vaults/${wide.address}"]`), 300);
+    });
     await expect(page.locator(".tile")).toHaveCount(5);
     await human.scrollTo(section("Your position"), "center");
     await expect(page.locator(".ws-balance")).toContainText(/[1-9][\d,]*\.\d\d tUSDC in this vault/);
   });
 
   await scene("14-arrived", async () => {
-    await human.hover(page.locator(".ws-balance"), 700);
+    await point("vault", section("Your position").locator("h2"));
+    await point("worth", page.locator(".ws-balance"));
   });
 
   await scene("15-open", async () => {
     await human.click(page.locator(".sidebar-nav a", { hasText: "Open a vault" }));
-    await expect(page.locator(".chip", { hasText: "vault code matches the factory" })).toBeVisible({ timeout: 20_000 });
-    await human.hover(page.locator(".chip", { hasText: "vault code matches the factory" }), 900);
-    await sleep(900);
-    await human.hover(page.locator(".ov-pools"), 900);
-    await sleep(700);
-    await human.hover(page.locator(".ws-field", { hasText: "Performance fee" }), 700);
-    await sleep(500);
-    await human.click(page.getByRole("button", { name: "Check without sending" }));
+    const chip = page.locator(".chip", { hasText: "vault code matches the factory" });
+    await expect(chip).toBeVisible({ timeout: 20_000 });
+    await point("factory", section("Your vault").locator("h2"));
+    await point("checks", chip);
+    await press("tests", page.getByRole("button", { name: "Check without sending" }));
     await expect(page.locator(".ws-result", { hasText: "The factory accepts it" })).toBeVisible({ timeout: 30_000 });
-    await human.hover(page.locator(".ws-result", { hasText: "The factory accepts it" }), 800);
+    await human.hover(page.locator(".ws-result", { hasText: "The factory accepts it" }), 700);
   });
 
   await scene("16-verify", async () => {
     await human.click(page.locator(".sidebar-nav a", { hasText: "Verify" }));
-    await sleep(700);
-    for (const what of ["UHI11 · AntibodyHook", "UHI11 · AntibodyVaultFactory", "UHI11 · CuratorRegistry", "UHI11 · StrategyMigrator"]) {
-      await human.hover(page.locator("tbody tr", { hasText: what }).locator("a"), 600);
-      await sleep(350);
+    await at("listed");
+    for (const what of ["UHI11 · AntibodyHook", "UHI11 · AntibodyVaultFactory", "UHI11 · CuratorRegistry"]) {
+      await human.hover(page.locator("tbody tr", { hasText: what }).locator("a"), 500);
+      await sleep(250);
     }
+    await point("script", section("Everything is on chain").locator("h2"));
   });
 
   await scene("17-backtest", async () => {
     await human.scrollTo(section("A day of real mainnet flow, replayed"), "start");
-    for (let i = 0; i < 3; i++) await human.hover(section("A day of real mainnet flow, replayed").locator("dt").nth(i), 900);
+    const s = section("A day of real mainnet flow, replayed");
+    await point("replayed", s.locator("h2"));
+    await at("bugs", 600);
+    for (let i = 0; i < 3; i++) await human.hover(s.locator("dt").nth(i), 600);
+    await point("fixed", s.locator(".footnote"));
   });
 
   // The closing words play over the last of the evidence, not over a title card.
   await scene("18-close", async () => {
     await human.scrollTo(section("What running it on a real chain caught"), "start");
-    await human.hover(section("What running it on a real chain caught").locator("h2"), 1_200);
+    await human.hover(section("What running it on a real chain caught").locator("h2"), 1_000);
   });
+
+  writeFileSync(join(BUILD, "cuts.json"), JSON.stringify(cuts));
+  writeFileSync(join(BUILD, "holds.json"), JSON.stringify(holds));
 
   await sleep(800);
   await main.stop();
@@ -468,10 +554,12 @@ class Human {
             const t = Math.min(1, (now - t0) / ms);
             const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
             window.scrollTo(0, from + (to - from) * e);
-            if (t < 1) requestAnimationFrame(step);
+            // A timer, not requestAnimationFrame: rAF stops whenever another window is in front, and
+            // a wallet window that steals focus would leave this scroll waiting forever.
+            if (t < 1) setTimeout(() => step(performance.now()), 16);
             else done();
           };
-          requestAnimationFrame(step);
+          step(performance.now());
         }),
       [y, ms] as const
     );
@@ -664,7 +752,7 @@ class Rabby implements Wallet {
     await funder.pub.waitForTransactionReceipt({ hash: fund });
 
     console.log("rabby: launching");
-    const profile = join(BUILD, "rabby-profile");
+    const profile = join(BUILD, `rabby-profile-${Date.now()}`); // its own per attempt, so a retry never shares a stalled one
     rmSync(profile, { recursive: true, force: true });
     const ctx = await chromium.launchPersistentContext(profile, {
       channel: "chromium",
@@ -677,8 +765,12 @@ class Rabby implements Wallet {
     if (!sw) sw = await ctx.waitForEvent("serviceworker");
     const id = sw.url().split("/")[2];
     await sleep(3_000);
+    // Nothing in the setup may wait forever: every action and check gives up after 45 s.
+    ctx.setDefaultTimeout(45_000);
     const home = ctx.pages().find((p) => p.url().includes(id)) ?? (await ctx.newPage());
-    if (!home.url().includes(id)) await home.goto(`chrome-extension://${id}/index.html`);
+    // Rabby sometimes opens on its bare start page; go straight to the new-user guide.
+    await home.goto(`chrome-extension://${id}/index.html#/new-user/guide`);
+    await home.getByRole("button", { name: "I already have an address" }).waitFor();
 
     console.log("rabby: onboarding", home.url());
     // Onboarding, importing the new key. Usage data sharing is switched off.
@@ -710,31 +802,39 @@ class Rabby implements Wallet {
   private async offCamera(app: Page, home: Page) {
 
     // Add Unichain Sepolia, still off camera: Rabby connects the site first, then asks to add it.
-    await app.waitForLoadState("networkidle").catch(() => {});
-    void app.evaluate(() =>
-      (window as any).ethereum.request({
-        method: "wallet_addEthereumChain",
-        params: [{
-          chainId: "0x515",
-          chainName: "Unichain Sepolia",
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: ["https://unichain-sepolia-rpc.publicnode.com"],
-          blockExplorerUrls: ["https://sepolia.uniscan.xyz"],
-        }],
-      })
-    ).catch(() => {});
-    console.log("rabby: connecting off camera");
-    const connect = await this.window();
-    await this.press(connect, ["Ignore all", "Connect"]);
-    console.log("rabby: adding Unichain Sepolia");
-    const add = await this.window();
-    await this.press(add, ["Add"]);
+    // Retried: a Rabby window that reloads while it is being clicked can swallow the request.
+    const chain = () => within(app.evaluate(() => (window as any).ethereum.request({ method: "eth_chainId" })), 10_000).catch(() => "");
+    for (let attempt = 0; attempt < 3 && (await chain()) !== "0x515"; attempt++) {
+      for (const p of this.ctx.pages()) if (p.url().includes(`${this.id}/notification.html`)) await p.close().catch(() => {});
+      await app.goto(`${APP}/#/`);
+      await app.waitForLoadState("networkidle").catch(() => {});
+      void app.evaluate(() =>
+        (window as any).ethereum.request({
+          method: "wallet_addEthereumChain",
+          params: [{
+            chainId: "0x515",
+            chainName: "Unichain Sepolia",
+            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+            rpcUrls: ["https://unichain-sepolia-rpc.publicnode.com"],
+            blockExplorerUrls: ["https://sepolia.uniscan.xyz"],
+          }],
+        })
+      ).catch(() => {});
+      console.log(`rabby: connecting off camera (attempt ${attempt + 1})`);
+      const connect = await this.window().catch(() => null);
+      if (!connect) continue;
+      await this.press(connect, ["Ignore all", "Connect"]);
+      console.log("rabby: adding Unichain Sepolia");
+      const add = await this.window().catch(() => null);
+      if (add) await this.press(add, ["Add"]);
+      await sleep(1_500);
+    }
     console.log("rabby: disconnecting");
     await sleep(1_500);
     // Disconnect, so the connect on camera is Rabby's own window.
-    await app.evaluate(() =>
+    await within(app.evaluate(() =>
       (window as any).ethereum.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] })
-    );
+    ), 10_000);
     await home.close();
     await app.goto(`${APP}/#/`);
     await app.bringToFront();
@@ -744,8 +844,6 @@ class Rabby implements Wallet {
   /** The approval window Rabby opened for the pending request. */
   private async window(): Promise<Page> {
     // A hard deadline on every probe: a window touched before it has finished opening can stall a call.
-    const within = <T,>(p: Promise<T>, ms: number) =>
-      Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("timed out")), ms))]);
     const until = Date.now() + 45_000;
     while (Date.now() < until) {
       const n = this.ctx.pages().filter((p) => !p.isClosed() && p.url().includes(`${this.id}/notification.html`)).pop();
@@ -766,7 +864,7 @@ class Rabby implements Wallet {
   private async press(n: Page, names: string[]) {
     for (const name of names) {
       const b = name === "Ignore all" ? n.getByText(name) : n.getByRole("button", { name, exact: true });
-      if (await b.isVisible().catch(() => false)) await b.click();
+      if (await within(b.isVisible(), 5_000).catch(() => false)) await within(b.click({ timeout: 8_000 }), 10_000).catch(() => {});
       await sleep(500);
     }
   }
@@ -800,15 +898,18 @@ class Rabby implements Wallet {
     const hand = new Human(n, toward.x - POPUP.x, toward.y - POPUP.y, false);
     await n.mouse.move(hand.x, hand.y);
     await sleep(900); // reading what is being approved
+    // Rabby closes its window the moment a request is approved, so every call here has a deadline.
+    const shows = (l: Locator) => within(l.isVisible(), 3_000).catch(() => false);
+    const press = (l: Locator, ms: number) => within(hand.click(l, ms), 8_000).catch(() => {});
     for (let i = 0; i < 6 && !n.isClosed(); i++) {
       const ignore = n.getByText("Ignore all");
       const connect = n.getByRole("button", { name: "Connect", exact: true });
       const sign = n.getByRole("button", { name: "Sign", exact: true });
       const confirm = n.getByRole("button", { name: "Confirm", exact: true });
-      if (await ignore.isVisible().catch(() => false)) await hand.click(ignore, 500);
-      else if (await confirm.isVisible().catch(() => false)) { await hand.click(confirm, 600); break; }
-      else if (await sign.isEnabled().catch(() => false) && (await sign.isVisible().catch(() => false))) await hand.click(sign, 600);
-      else if (await connect.isEnabled().catch(() => false) && (await connect.isVisible().catch(() => false))) { await hand.click(connect, 600); break; }
+      if (await shows(ignore)) await press(ignore, 500);
+      else if (await shows(confirm)) { await press(confirm, 600); break; }
+      else if ((await shows(sign)) && (await within(sign.isEnabled(), 3_000).catch(() => false))) await press(sign, 600);
+      else if ((await shows(connect)) && (await within(connect.isEnabled(), 3_000).catch(() => false))) { await press(connect, 600); break; }
       await sleep(700);
     }
     await sleep(350);

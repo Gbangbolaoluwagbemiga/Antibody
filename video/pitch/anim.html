@@ -225,7 +225,7 @@ scenes.sandwich = (t, D) => {
           ${rect(0, 252, max * k, 56, { fill: C.bad, r: 10 })}
           ${txt(Math.min(max * k + 20, max - 120), 292 + (k > 0.85 ? 70 : 0), (11.6 * k).toFixed(1) + "×", { size: 44, weight: 700, mono: true, fill: C.bad })}
           ${txt(0, 440, "from AntibodyExitSandwich.t.sol", { size: 24, fill: C.faint, mono: true, op: out(span(p, 0.8, 0.9)) })}</g>`;
-  s += txt(160, 820, "The attack loses money.", { size: 60, weight: 700, op: out(span(p, 0.80, 0.90)) });
+  s += txt(160, 820, "The attack is unprofitable.", { size: 60, weight: 700, op: out(span(p, 0.80, 0.90)) });
   return s;
 };
 
@@ -251,6 +251,75 @@ scenes.capacity = (t, D) => {
   s += `<line x1="${X + W / maxX}" y1="300" x2="${X + W / maxX}" y2="760" stroke="${C.faint}" stroke-width="2" stroke-dasharray="6 8"/>`;
   s += txt(X + W / maxX, 790, "base", { size: 26, fill: C.faint, anchor: "middle" });
   s += txt(160, 860, "From 0.25× to 10×. No votes. No admin key.", { size: 46, weight: 700, op: out(span(p, 0.72, 0.85)) });
+  return s;
+};
+
+/* 5b. Real results, settled on chain: who beat their frozen book, who matched it, who was cut. */
+scenes.results = (t, D) => {
+  const p = t / D;
+  let s = eyebrow("Live on Unichain · settled on chain");
+  // This week: each vault against its own frozen book, period ending 2 Dec.
+  const k = ease(span(p, 0.06, 0.40)), a = out(span(p, 0.02, 0.10));
+  const rows = [
+    { name: "Tight", sub: "re-centres as price moves", bps: 17, col: C.good },
+    { name: "Flow", sub: "follows the flow lens", bps: 6, col: C.good },
+    { name: "Passive", sub: "never moves: the control", bps: 0, col: C.muted },
+  ];
+  const X = 560, PX = 30;                                   // 30 px per basis point
+  s += `<g opacity="${a}">${txt(160, 235, "This week: each vault against its own frozen book", { size: 34, fill: C.faint })}`;
+  rows.forEach((r, i) => {
+    const y = 290 + i * 120, w = r.bps * PX * k;
+    s += txt(160, y + 50, r.name, { size: 44, weight: 700 }) + txt(160, y + 88, r.sub, { size: 26, fill: C.faint });
+    s += rect(X, y + 14, Math.max(w, 6), 62, { fill: r.col, r: 12, op: 0.9 });
+    const label = r.bps === 0 ? "0 bps, exactly" : "+" + Math.round(r.bps * k) + " bps";
+    s += txt(X + Math.max(w, 6) + 22, y + 60, label, { size: 40, weight: 700, mono: true, fill: r.col });
+  });
+  s += `<line x1="${X}" y1="290" x2="${X}" y2="${290 + 3 * 120 - 20}" stroke="${C.faint}" stroke-width="2"/></g>`;
+  // Earlier: the curator that trailed doing nothing, and what the registry did about it.
+  const b = out(span(p, 0.50, 0.62)), m = ease(span(p, 0.55, 0.78));
+  const periods = [-4, -13, -71];
+  s += `<g opacity="${b}" transform="translate(1260,250)">${rect(0, 0, 520, 470, { fill: C.surface })}
+        ${txt(40, 64, "First deployment: Tight", { size: 32, weight: 700 })}
+        ${txt(40, 104, "trailed doing nothing", { size: 28, fill: C.faint })}`;
+  periods.forEach((v, i) => {
+    const h = (-v / 71) * 190 * m;
+    s += rect(70 + i * 140, 140, 90, h, { fill: C.bad, r: 10 }) + txt(115 + i * 140, 140 + h + 44, v + "", { size: 30, weight: 700, mono: true, fill: C.bad, anchor: "middle" });
+  });
+  s += `</g>`;
+  const c = out(span(p, 0.78, 0.88));
+  s += `<g transform="translate(1330,620) rotate(-6) scale(${0.7 + 0.3 * c})" opacity="${c}">
+          ${rect(0, 0, 400, 96, { fill: C.bg, stroke: C.warn, sw: 5, r: 18 })}
+          ${txt(200, 62, "cut to 0.85×", { size: 46, anchor: "middle", fill: C.warn, weight: 700 })}</g>`;
+  s += txt(160, 860, "Measured on chain, not claimed.", { size: 52, weight: 700, op: out(span(p, 0.86, 0.96)) });
+  return s;
+};
+
+/* 5c. Flow quality: of each pool's volume, how much the hook flagged; the lens picks the cleanest fees. */
+scenes.flowlens = (t, D) => {
+  const p = t / D;
+  const pools = [
+    { name: "0.05% pool", flagged: 0.239, clean: 43 },
+    { name: "0.30% pool", flagged: 0.189, clean: 503 },
+    { name: "1.00% pool", flagged: 0.268, clean: 1528 },
+  ];
+  let s = eyebrow("Flow quality, recorded by the hook");
+  s += txt(160, 235, "share of each pool's recent volume the hook flagged", { size: 32, fill: C.faint, op: out(span(p, 0.02, 0.1)) });
+  const X = 560, W = 760;
+  pools.forEach((q, i) => {
+    const y = 280 + i * 140, a = out(span(p, 0.04 + i * 0.05, 0.14 + i * 0.05));
+    const f = ease(span(p, 0.12, 0.42)), g = ease(span(p, 0.44, 0.64));
+    s += `<g opacity="${a}">${txt(160, y + 56, q.name, { size: 42, weight: 700 })}
+          ${rect(X, y + 12, W, 64, { fill: C.surface, r: 12 })}
+          ${rect(X, y + 12, W * q.flagged * f, 64, { fill: C.bad, r: 12, op: 0.85 })}
+          ${txt(X + 20, y + 56, f > 0.05 ? Math.round(q.flagged * 100 * f) + "% flagged" : "", { size: 30, weight: 700, fill: C.bg })}
+          ${txt(X + W + 40, y + 58, g > 0.02 ? Math.round(q.clean * g).toLocaleString("en-US") : "", { size: 40, weight: 700, mono: true, fill: C.accent })}</g>`;
+  });
+  s += txt(X + W + 40, 260, "fees from clean flow", { size: 28, fill: C.faint, op: out(span(p, 0.44, 0.52)) });
+  // the lens picks the pool whose clean flow paid most, and the Flow curator moves there
+  const l = out(span(p, 0.66, 0.76));
+  s += `<g opacity="${l}" transform="translate(${X + W + 40},${280 + 2 * 140 + 90})">${rect(0, 0, 230, 56, { fill: "none", stroke: C.accent, sw: 4, r: 28 })}
+        ${txt(115, 39, "lens pick", { size: 30, anchor: "middle", fill: C.accent, weight: 700 })}</g>`;
+  s += txt(160, 820, "Fee APR can't tell the difference. The hook can.", { size: 52, weight: 700, op: out(span(p, 0.80, 0.92)) });
   return s;
 };
 

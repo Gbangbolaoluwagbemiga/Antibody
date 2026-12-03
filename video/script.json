@@ -21,7 +21,7 @@
     {
       "id": "03b-attack",
       "scene": "Click The attack. Run a live sandwich attack; three legs land in one block, and the closing leg is flagged.",
-      "text": "Antibody started as a hook that protects pools, so let me show that first. This fires a real sandwich attack on Unichain, right now: three transactions in one block. The hook catches the attacker's closing trade and charges it the five percent ceiling, paid to the pool's LPs, so the attack loses money."
+      "text": "Antibody started as a hook that protects pools, so let me show that first. This fires a real sandwich attack on Unichain, right now: three transactions in one block. The hook catches the attacker's closing trade and charges it the five percent ceiling, paid to the pool's LPs, so the attack is unprofitable."
     },
     {
       "id": "03c-quote",
@@ -46,7 +46,7 @@
     {
       "id": "06-protections",
       "scene": "Scroll to What protects a depositor.",
-      "text": "Nothing is valued at spot. Shares, the benchmark and the fee all use a time-weighted price that the Antibody hook records every block. And the same hook makes a sandwich attack on these pools lose money."
+      "text": "Nothing is valued at spot. Shares, the benchmark and the fee all use a time-weighted price that the Antibody hook records every block. And the same hook makes a sandwich attack on these pools unprofitable."
     },
     {
       "id": "07-open-vault",
@@ -56,7 +56,7 @@
     {
       "id": "08-connect",
       "scene": "Click Connect wallet and approve in MetaMask, then Get 50,000 tUSDC and confirm in MetaMask.",
-      "text": "I connect a fresh MetaMask wallet, and mint some test USDC."
+      "text": "I connect a fresh Rabby wallet, and mint some test USDC."
     },
     {
       "id": "09-deposit",

@@ -5,6 +5,8 @@
  *
  *   node video/pitch/build.mjs                    # Mac voice
  *   node video/pitch/build.mjs --from take.m4a    # your own voice: one take, ~2s pause between lines
+ *   node video/pitch/build.mjs --clips dir/       # your own voice, already cut: dir/<segment id>.wav
+ *   node video/pitch/build.mjs --config video/pitch/pitch-mac.json   # another script (Mac voice)
  *
  * Needs video/build/ from a demo recording (video/make.sh). Animated segments are drawn by
  * video/pitch/anim.html, frame by frame. Footage is cut from the demo recording's picture track by
@@ -22,14 +24,18 @@ const here = dirname(fileURLToPath(import.meta.url));
 const video = join(here, "..");
 const demo = join(video, "build");
 const work = join(here, "build");
-const final = join(video, "out", "antibody-pitch-x.mp4");
-const out = join(video, "out", "antibody-pitch-x-1.0x.mp4");
+// --config picks another script (e.g. pitch-mac.json); its "name" names the output file.
+const cfgArg = process.argv.indexOf("--config");
+const cfgFile = cfgArg === -1 ? join(here, "pitch.json") : process.argv[cfgArg + 1];
+const outName = JSON.parse(readFileSync(cfgFile, "utf8")).name ?? "antibody-pitch-x";
+const final = join(video, "out", `${outName}.mp4`);
+const out = join(video, "out", `${outName}-1.0x.mp4`);
 // The film is exported at SPEED (default 1.2×), voice included; the 1.0× master is kept beside it.
 const SPEED = Number(process.env.SPEED ?? 1.2);
 const require = createRequire(join(video, "..", "frontend", "package.json"));
 const { chromium } = require("@playwright/test");
 
-const cfg = JSON.parse(readFileSync(join(here, "pitch.json"), "utf8"));
+const cfg = JSON.parse(readFileSync(cfgFile, "utf8"));
 rmSync(work, { recursive: true, force: true });
 for (const d of ["voice", "caps", "seg", "anim"]) mkdirSync(join(work, d), { recursive: true });
 
@@ -44,7 +50,12 @@ const PAD = 0.45; // breath after each line
 const NORM = ["-ar", "48000", "-ac", "1", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11"];
 const dur = {};
 const fromArg = process.argv.indexOf("--from");
-if (fromArg === -1) {
+const clipsArg = process.argv.indexOf("--clips");
+if (clipsArg !== -1) {
+  // Ready-cut clips, one <segment id>.wav per line, for a take whose lines carry pauses of their own.
+  const dir = process.argv[clipsArg + 1];
+  for (const s of cfg.segments) ff(["-i", join(dir, `${s.id}.wav`), ...NORM, join(work, "voice", `${s.id}.wav`)]);
+} else if (fromArg === -1) {
   for (const s of cfg.segments) {
     const aiff = join(work, "voice", `${s.id}.aiff`);
     run("say", ["-v", cfg.voice, "-r", String(cfg.rate), "-o", aiff, s.say ?? s.text]);
@@ -69,8 +80,9 @@ if (fromArg === -1) {
     throw new Error(`found ${speech.length} spoken passages, the script has ${cfg.segments.length} lines: leave a clear pause between lines, none inside one`);
   }
   cfg.segments.forEach((s, i) => {
-    const start = Math.max(0, speech[i][0] - 0.12);
-    ff(["-ss", String(start), "-t", String(speech[i][1] + 0.2 - start), "-i", take, ...NORM, join(work, "voice", `${s.id}.wav`)]);
+    // Generous margins: a line's last word often trails off below the silence threshold.
+    const start = Math.max(0, speech[i][0] - 0.2);
+    ff(["-ss", String(start), "-t", String(speech[i][1] + 0.55 - start), "-i", take, ...NORM, join(work, "voice", `${s.id}.wav`)]);
   });
 }
 for (const s of cfg.segments) dur[s.id] = len(join(work, "voice", `${s.id}.wav`));
@@ -90,7 +102,9 @@ if (total / SPEED > cfg.maxSeconds) throw new Error(`pitch runs ${(total / SPEED
 const marks = JSON.parse(readFileSync(join(demo, "marks.json"), "utf8"));
 const demoDur = JSON.parse(readFileSync(join(demo, "durations.json"), "utf8"));
 const demoPopups = existsSync(join(demo, "popups.json")) ? JSON.parse(readFileSync(join(demo, "popups.json"), "utf8")) : [];
-const { end: dEnd, map } = timeMap(marks, demoDur, demoPopups);
+const demoCuts = existsSync(join(demo, "cuts.json")) ? JSON.parse(readFileSync(join(demo, "cuts.json"), "utf8")) : [];
+const demoHolds = existsSync(join(demo, "holds.json")) ? JSON.parse(readFileSync(join(demo, "holds.json"), "utf8")) : [];
+const { end: dEnd, map } = timeMap(marks, demoDur, demoPopups, { cuts: demoCuts, holds: demoHolds });
 const sceneAt = (id) => map(marks.find((m) => m.id === id).t);
 const sceneAfter = (id) => {
   const i = marks.findIndex((m) => m.id === id);
@@ -190,7 +204,7 @@ for (const s of segs) {
   let base;
   if (s.anim) {
     inputs.push("-framerate", String(FPS), "-i", join(work, "anim", s.id, "%05d.jpg"));
-    base = `[0:v]fps=${FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration=3,trim=duration=${s.V.toFixed(3)}[b]`;
+    base = `[0:v]fps=${FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration=30,trim=duration=${s.V.toFixed(3)}[b]`;
   } else if (s.card) {
     const png = s.card === "closing" ? join(work, "closing.png") : join(here, "cards", `${s.card}.png`);
     inputs.push("-i", png);
@@ -207,7 +221,7 @@ for (const s of segs) {
     inputs.push("-ss", a.toFixed(3), "-t", take.toFixed(3), "-i", join(demo, "picture.mp4"));
     // Zoomed into the content column: the full 1920px page is unreadable on a phone.
     const [cx, cy, cw, ch] = s.crop ?? [0, 0, 1920, 1080];
-    base = `[0:v]setpts=(PTS-STARTPTS)/${speed.toFixed(4)},fps=${FPS},crop=${cw}:${ch}:${cx}:${cy},scale=1920:1080:flags=lanczos,tpad=stop_mode=clone:stop_duration=3,trim=duration=${s.V.toFixed(3)}[b]`;
+    base = `[0:v]setpts=(PTS-STARTPTS)/${speed.toFixed(4)},fps=${FPS},crop=${cw}:${ch}:${cx}:${cy},scale=1920:1080:flags=lanczos,tpad=stop_mode=clone:stop_duration=30,trim=duration=${s.V.toFixed(3)}[b]`;
   }
   const chain = [base];
   let last = "b";

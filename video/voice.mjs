@@ -62,8 +62,9 @@ if (from === -1) {
   }
   script.lines.forEach((line, i) => {
     const [a, b] = speech[i];
-    const start = Math.max(0, a - 0.12);
-    const len = b + 0.2 - start;
+    // Generous margins: a line's last word often trails off below the silence threshold.
+    const start = Math.max(0, a - 0.2);
+    const len = b + 0.55 - start;
     run("ffmpeg", ["-y", "-v", "error", "-ss", String(start), "-t", String(len), "-i", take, ...NORMALISE, join(out, `${line.id}.wav`)]);
   });
 }

@@ -5,7 +5,7 @@
  * chain confirming, and it is fast-forwarded (up to maxFF×), except while a wallet window is open:
  * those play at real speed, with a beat either side, so the viewer can read what is being approved.
  */
-export function timeMap(marks, durations, popups = [], { keep = 0.8, maxFF = 6, beatBefore = 0.3, beatAfter = 0.4 } = {}) {
+export function timeMap(marks, durations, popups = [], { keep = 0.8, maxFF = 6, beatBefore = 0.3, beatAfter = 0.4, cuts = [], holds: extraHolds = [] } = {}) {
   const last = marks[marks.length - 1];
   const end = last.t + durations[last.id] + 2.0;
   const segments = []; // [realStart, realEnd, rate]
@@ -17,8 +17,9 @@ export function timeMap(marks, durations, popups = [], { keep = 0.8, maxFF = 6, 
     if (sceneEnd <= spoken) return;
 
     // Wallet windows in the tail hold real speed; the waits between them are fast-forwarded.
-    const holds = popups
-      .map((p) => [Math.max(p.open - beatBefore, spoken), Math.min(p.close + beatAfter, sceneEnd)])
+    // Plus any stretch the recorder marked to play at real speed (a click that changes page).
+    const holds = [...popups.map((p) => [p.open - beatBefore, p.close + beatAfter]), ...extraHolds]
+      .map(([a, b]) => [Math.max(a, spoken), Math.min(b, sceneEnd)])
       .filter(([a, b]) => b > a)
       .sort((x, y) => x[0] - y[0]);
     const pieces = [];
@@ -35,6 +36,19 @@ export function timeMap(marks, durations, popups = [], { keep = 0.8, maxFF = 6, 
     const rate = fast.length ? Math.min(maxFF, Math.max(1, fastLen / (0.6 * fast.length))) : 1;
     for (const [a, b, kind] of pieces) if (b > a) segments.push([a, b, kind === "hold" ? 1 : rate]);
   });
+
+  // Cuts are dropped from the film outright (a page loading between scenes): their stretch of
+  // recording plays at a rate so high it takes no film time.
+  for (const [ca, cb] of cuts) {
+    const next = [];
+    for (const [a, b, r] of segments) {
+      if (cb <= a || ca >= b) { next.push([a, b, r]); continue; }
+      if (a < ca) next.push([a, ca, r]);
+      next.push([Math.max(a, ca), Math.min(b, cb), 1e9]);
+      if (cb < b) next.push([cb, b, r]);
+    }
+    segments.splice(0, segments.length, ...next);
+  }
 
   const map = (x) => {
     let out = 0;
