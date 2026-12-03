@@ -27,8 +27,8 @@ curator cannot lose more than 0.5% of the vault in one rebalance, so they cannot
 vault.
 
 **The pools are protected by the same hook.** Antibody detects sandwich patterns on chain and prices
-the exit leg at up to 5%, paid to LPs. A sandwich on a vault's own exit loses money: in the
-repository's test, the leaver gave up 0.57% and the attacker lost more than eleven times that.
+the exit leg at up to 5%, paid to LPs. A sandwich on a vault's own exit is unprofitable: in the
+repository's test, the leaver gave up 0.57% and the attacker came out more than eleven times that behind.
 
 **Curators can see where the flow is clean.** APR counts every fee alike, including fees paid by the
 flow LPs lose to. The hook records what share of each pool's recent volume it flagged (sandwich
@@ -274,7 +274,7 @@ Decoded from the PoolManager's own `Swap` events, holding every variable fixed e
 | to liquidity providers | 0.012 | **+0.188** |
 
 **15.7× the fee**, and 0.176 that went to LPs instead of staying with the attacker. Without the
-penalty this sandwich was roughly break-even; with it, it loses money — which is the entire point.
+penalty this sandwich was roughly break-even; with it, it is unprofitable — which is the entire point.
 
 The victim's trade here was sized inside the calibrated band on purpose, so the raw extraction
 available was small. The deterrent is that the cost scales with the *attacker's own leg size*, not

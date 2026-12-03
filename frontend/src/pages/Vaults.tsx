@@ -211,8 +211,8 @@ export function Vaults() {
               <dd>An exit withdraws the leaver's exact slice of every position and pays what that slice realises. Those who stay keep exactly theirs. Exiting in kind (both tokens, no swap) leaves nothing to sandwich.</dd>
             </div>
             <div>
-              <dt>A sandwich on an exit loses money.</dt>
-              <dd>The front-run is capped by the 1% guard; the back-run is recognised by Antibody and charged its 5% ceiling. In the repository's test, the leaver gave up 0.57% and the attacker lost more than eleven times that.</dd>
+              <dt>A sandwich on an exit is unprofitable.</dt>
+              <dd>The front-run is capped by the 1% guard; the back-run is recognised by Antibody and charged its 5% ceiling. In the repository's test, the leaver gave up 0.57% and the attacker came out more than eleven times that behind.</dd>
             </div>
             <div>
               <dt>Moving between curators needs no swap.</dt>
